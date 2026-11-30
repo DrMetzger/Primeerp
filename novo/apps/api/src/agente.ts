@@ -9,7 +9,7 @@ import { configuracao } from './integracoes';
 import { executar } from './regras-chamado';
 
 /**
- * Agente Claude dos chamados. Cada rodada é uma sessão do Claude que a
+ * Agente dos chamados (roda GEMINI, nunca Claude). Cada rodada prepara
  * equipe acompanha: ela pega a fila por aqui, lê o chamado, pesquisa,
  * escreve o fonte ADVPL quando precisa e devolve uma PROPOSTA (resposta
  * pro cliente + fontes + resumo interno + arquivos).
@@ -85,8 +85,9 @@ export async function garantirEstruturaAgente(): Promise<void> {
       chamado_id INT PRIMARY KEY,
       reservado_ate DATETIME NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
-  // O motor automático dos chamados passa a ser o Claude (o Gemini para de responder sozinho).
-  await executar("INSERT INTO configuracoes (chave, valor) VALUES ('ia_chamados_motor', 'claude') ON DUPLICATE KEY UPDATE valor = 'claude'").catch(() => undefined);
+  // Motor automático dos chamados = agente server-side (roda GEMINI, nunca Claude),
+  // sempre revisado pela equipe na Mesa do agente. Valor 'agente' (rótulo interno).
+  await executar("INSERT INTO configuracoes (chave, valor) VALUES ('ia_chamados_motor', 'agente') ON DUPLICATE KEY UPDATE valor = CASE WHEN valor = 'claude' THEN 'agente' ELSE valor END").catch(() => undefined);
 }
 
 // ---------------------------------------------------------------- Token do agente
@@ -546,7 +547,7 @@ export async function executarComGemini(propostaId: number): Promise<void> {
 
 /** Varre execuções aprovadas que ainda não foram feitas e dispara o Gemini. */
 export async function processarExecucoesAprovadas(): Promise<void> {
-  if ((await configuracao('ia_chamados_motor', 'claude')) === 'desligado') return;
+  if ((await configuracao('ia_chamados_motor', 'agente')) === 'desligado') return;
   const pend = await consulta<{ id: number }>("SELECT id FROM chamado_agente WHERE status = 'aprovado_execucao' ORDER BY atualizado_em LIMIT 3").catch(() => []);
   for (const e of pend) if (!EXECUTANDO.has(e.id)) { await executarComGemini(e.id).catch(() => undefined); }
 }
@@ -560,7 +561,7 @@ let processandoAgente = false;
 
 export async function processarChamadosPendentes(): Promise<void> {
   if (processandoAgente) return;
-  if ((await configuracao('ia_chamados_motor', 'claude')) === 'desligado') return;
+  if ((await configuracao('ia_chamados_motor', 'agente')) === 'desligado') return;
   processandoAgente = true;
   try {
     const pend = await consulta<{ id: number }>(
@@ -603,7 +604,7 @@ async function rascunharChamado(id: number): Promise<void> {
     plano: (planoConv ? planoConv + '\n\n' : '') + 'Rascunho automático do servidor — a equipe revisa e aprova antes de enviar.',
     confianca: 'media',
     status_sugerido: 'aguardando_cliente',
-    resumo_interno: 'Gerado automaticamente pelo servidor (motor=claude). Revise o texto; se for desenvolvimento, compile/gere o patch pelo assistente.',
+    resumo_interno: 'Gerado automaticamente pelo servidor (motor=agente(gemini)). Revise o texto; se for desenvolvimento, compile/gere o patch pelo assistente.',
     arquivos,
     sessao: 'auto-servidor',
   });

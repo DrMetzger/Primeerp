@@ -22,7 +22,22 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
   const [anexos, setAnexos] = useState<{ nome: string; conteudo: string }[]>([]);
   const [pensando, setPensando] = useState(false);
   const [listaAberta, setListaAberta] = useState(false);
+  const [arrastando, setArrastando] = useState(false);
   const fim = useRef<HTMLDivElement>(null);
+
+  // Lê arquivos (do seletor OU do arrastar-e-soltar) com fallback cp1252 pra
+  // fontes ANSI do Protheus, respeitando o limite de 1 MB e 5 anexos.
+  const adicionarArquivos = useCallback(async (files: File[]) => {
+    for (const f of files) {
+      if (f.size > 1024 * 1024) { setMensagens((m) => [...m, { autor: 'assistente', texto: `O arquivo ${f.name} é grande demais (máx. 1 MB).` }]); continue; }
+      try {
+        const buf = await f.arrayBuffer();
+        let t: string;
+        try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('windows-1252').decode(buf); }
+        setAnexos((l) => (l.length >= 5 ? l : [...l, { nome: f.name.slice(0, 120), conteudo: t }]));
+      } catch { /* ignore */ }
+    }
+  }, []);
 
   const carregarLista = useCallback(() => { void api<ConversaResumo[]>('/api/assistente/conversas').then(setConversas).catch(() => undefined); }, []);
   const montou = useRef(false);
@@ -118,7 +133,16 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
       <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]" style={{ height: 'calc(100dvh - 8.5rem)' }}>
         <aside className="hidden rounded-3xl border border-borda bg-superficie p-3 lg:block">{Lista}</aside>
 
-        <section className="flex min-h-0 flex-col rounded-3xl border border-borda bg-superficie">
+        <section className={`relative flex min-h-0 flex-col rounded-3xl border bg-superficie ${arrastando ? 'border-primaria ring-2 ring-primaria/40' : 'border-borda'}`}
+          onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setArrastando(true); } }}
+          onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setArrastando(false); }}
+          onDrop={(e) => { e.preventDefault(); setArrastando(false); void adicionarArquivos(Array.from(e.dataTransfer.files ?? [])); }}>
+          {arrastando && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center rounded-3xl bg-primaria/10 backdrop-blur-sm">
+              <Paperclip size={30} className="mb-2 text-primaria" aria-hidden="true" />
+              <p className="font-semibold text-primaria">Solte o arquivo aqui pra anexar</p>
+            </div>
+          )}
           <header className="flex items-center gap-2 border-b border-borda px-4 py-3">
             <span className="gradiente-marca flex h-9 w-9 items-center justify-center rounded-2xl text-white"><Sparkles size={18} aria-hidden="true" /></span>
             <div className="min-w-0 flex-1">
@@ -179,19 +203,7 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
               <label className="toque flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-2xl border border-borda text-suave hover:text-texto" title="Anexar fonte (.prw, .tlpp, .ch, .txt)" aria-label="Anexar arquivo">
                 <Paperclip size={18} aria-hidden="true" />
                 <input type="file" accept=".prw,.tlpp,.prx,.ch,.txt,.tlp,text/plain" multiple className="hidden"
-                  onChange={async (e) => {
-                    for (const f of Array.from(e.target.files ?? [])) {
-                      if (anexos.length >= 5) break;
-                      if (f.size > 1024 * 1024) { setMensagens((m) => [...m, { autor: 'assistente', texto: `O arquivo ${f.name} é grande demais (máx. 1 MB).` }]); continue; }
-                      try {
-                        const buf = await f.arrayBuffer();
-                        let t: string;
-                        try { t = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { t = new TextDecoder('windows-1252').decode(buf); }
-                        setAnexos((l) => (l.length >= 5 ? l : [...l, { nome: f.name.slice(0, 120), conteudo: t }]));
-                      } catch { /* ignore */ }
-                    }
-                    e.target.value = '';
-                  }} />
+                  onChange={async (e) => { await adicionarArquivos(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
               </label>
               <textarea value={texto} onChange={(e) => setTexto(e.target.value)} rows={1}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void enviar(e as unknown as FormEvent); } }}

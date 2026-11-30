@@ -515,29 +515,62 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
   const ferramentas = equipe ? FERRAMENTAS_EQUIPE : FERRAMENTAS_CLIENTE;
   const sistema = (equipe ? instrucoesEquipe(usuario) : instrucoesCliente(usuario, await nomeAtendente())) + blocoTela(tela);
 
-  // CONVERSÃO DE ANEXO — caminho DIRETO, sem passar pela IA (nunca "me enrolei",
-  // nunca arquivo vazio): se a equipe anexou um fonte e o contexto é conversão,
-  // converte aqui e devolve o link, ou um erro HONESTO e específico.
+  // AÇÃO DIRETA EM ANEXO (equipe) — sem passar pela IA e usando o anexo INTEIRO
+  // (nada de truncar em 300KB, que fazia a IA achar que "veio incompleto").
+  // Faz EXATAMENTE o que foi pedido: COMPILAR/patch compila como está (não
+  // converte sem pedir); CONVERTER só quando pedido. Erro honesto e específico.
   if (equipe) {
     const anexoFonte = (anexos ?? []).find((a) => /\.(prw|tlpp|prx)$/i.test(a.nome) || pareceFonteADVPL(a.conteudo));
-    const querConverter = /\bconvert|converte|converter|convers|user function|vira\b/i.test(mensagem) || /segue o arquivo|em anexo/i.test(mensagem)
-      || historico.slice(-3).some((m) => m.autor === 'assistente' && /convers|converter|user function|anex/i.test(m.texto));
-    if (anexoFonte && querConverter) {
-      marcarProgresso(usuario.id, 'convertendo', `Convertendo ${anexoFonte.nome}…`);
-      if (!pareceFonteADVPL(anexoFonte.conteudo)) {
-        marcarProgresso(usuario.id, 'concluido', 'Anexo ilegível');
-        return { texto: `${primeiro}, o arquivo ${anexoFonte.nome} que você anexou está em formato binário/compilado — não é um fonte .prw de texto, então não dá pra converter. Me manda o fonte em TEXTO (ADVPL) que eu converto na hora.` };
+    if (anexoFonte) {
+      const msg = mensagem.toLowerCase();
+      const falasAssist = historico.slice(-3).filter((m) => m.autor === 'assistente').map((m) => m.texto.toLowerCase()).join(' ');
+      const pediuCompilar = /\b(compil\w*|patch|\.ptm|aplicar)\b/.test(msg) || /em qual servidor|qual servidor|gerar o patch|compilar e gerar/.test(falasAssist);
+      const pediuConverter = /\b(convert\w*|convers[aã]o|user function|vira user)\b/.test(msg);
+
+      // 1) COMPILAR + PATCH (só admin), compilando o fonte COMO ESTÁ.
+      if (pediuCompilar) {
+        if (!podeCompilacao(usuario)) return { texto: `${primeiro}, compilar e gerar o patch é só para administradores. Posso te entregar ou converter o fonte, mas o patch quem gera é um admin.` };
+        if (!pareceFonteADVPL(anexoFonte.conteudo)) return { texto: `${primeiro}, o arquivo ${anexoFonte.nome} está binário/ilegível — não dá pra compilar. Me manda o fonte em TEXTO (ADVPL).` };
+        const alvos = await listarAlvos(usuario);
+        const busca = (mensagem + ' ' + historico.slice(-4).filter((m) => m.autor === 'pessoa').map((m) => m.texto).join(' ')).toLowerCase();
+        const candidatos = alvos.filter((x) => (x.slug && busca.includes(x.slug.toLowerCase())) || busca.includes(x.nome.toLowerCase()) || (x.grupo && busca.includes(x.grupo.toLowerCase())));
+        let alvo = candidatos.length === 1 ? candidatos[0] : undefined;
+        if (!alvo && /\b(base|nossa vm|vm da prime|na vm|prime ?erp)\b/.test(busca)) alvo = alvos.find((x) => x.slug === 'base' || /\bbase\b|prime/i.test(x.nome));
+        if (!alvo) return { texto: `${primeiro}, em qual servidor eu compilo o ${anexoFonte.nome}? Opções:\n${alvos.map((x) => `• ${x.grupo ? x.grupo + ' — ' : ''}${x.nome}`).join('\n')}\n\nResponde o servidor e anexa o fonte de novo que eu gero o patch.` };
+        let fonte = anexoFonte.conteudo;
+        let nomeArquivo = anexoFonte.nome.replace(/[^\w.\-]/g, '_');
+        if (!/\.(prw|tlpp|prx)$/i.test(nomeArquivo)) nomeArquivo += '.prw';
+        let resumoConv = '';
+        if (pediuConverter) { const c = converterRelatorio(fonte, nomeArquivo.replace(/\.(prw|tlpp|prx)$/i, ''), usuario.nome); if (c.funcoes.length) { fonte = c.fonte; nomeArquivo = c.nomeArquivo; resumoConv = ` (convertido para ${c.principal})`; } }
+        marcarProgresso(usuario.id, 'compilando', `Compilando ${nomeArquivo} na ${alvo.nome}…`);
+        const r = await compilarFonte(usuario, alvo.slug, [{ nome: nomeArquivo, conteudo_base64: Buffer.from(fonte, 'utf8').toString('base64') }]);
+        if (!r.ok) {
+          marcarProgresso(usuario.id, 'erro', `Erro ao compilar na ${alvo.nome}`, r.erro);
+          return { texto: `${primeiro}, compilei o ${nomeArquivo} na ${alvo.nome} e o servidor acusou ERRO de compilação (não é bug meu, é o fonte/ambiente):\n\n${(r.erro || 'sem detalhe').slice(0, 1800)}\n\nCorrige o fonte e me manda de novo, ou me diz que eu tento em outro servidor.` };
+        }
+        const tokenFonte = await guardarArtefato(nomeArquivo, Buffer.from(fonte, 'utf8'));
+        marcarProgresso(usuario.id, 'concluido', `Compilado na ${alvo.nome}`);
+        return { texto: `Pronto, ${primeiro}! Compilei o ${nomeArquivo} na ${alvo.nome}${resumoConv} e gerei o patch.\n\n[Baixar patch ${r.nome}](/api/compilacao/arquivo/${r.token})\n[Baixar fonte ${nomeArquivo}](/api/compilacao/arquivo/${tokenFonte})` };
       }
-      const base = anexoFonte.nome.replace(/\.(prw|tlpp|prx)$/i, '');
-      const c = converterRelatorio(anexoFonte.conteudo, base || 'RELATORIO', usuario.nome);
-      if (!c.funcoes.length) {
-        marcarProgresso(usuario.id, 'concluido', 'Sem Function');
-        return { texto: `${primeiro}, abri o ${anexoFonte.nome} mas não encontrei nenhuma Function ADVPL pra converter. Confira se é mesmo o fonte do relatório.` };
+
+      // 2) CONVERTER (sem compilar) — só quando pedido explicitamente.
+      if (pediuConverter) {
+        marcarProgresso(usuario.id, 'convertendo', `Convertendo ${anexoFonte.nome}…`);
+        if (!pareceFonteADVPL(anexoFonte.conteudo)) {
+          marcarProgresso(usuario.id, 'concluido', 'Anexo ilegível');
+          return { texto: `${primeiro}, o arquivo ${anexoFonte.nome} que você anexou está em formato binário/compilado — não é um fonte .prw de texto. Me manda o fonte em TEXTO (ADVPL) que eu converto na hora.` };
+        }
+        const base = anexoFonte.nome.replace(/\.(prw|tlpp|prx)$/i, '');
+        const c = converterRelatorio(anexoFonte.conteudo, base || 'RELATORIO', usuario.nome);
+        if (!c.funcoes.length) {
+          marcarProgresso(usuario.id, 'concluido', 'Sem Function');
+          return { texto: `${primeiro}, abri o ${anexoFonte.nome} mas não encontrei nenhuma Function ADVPL pra converter. Confira se é mesmo o fonte do relatório.` };
+        }
+        const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
+        marcarProgresso(usuario.id, 'concluido', `Convertido: ${c.principal}`);
+        const aviso = c.avisos.length ? `\n\n⚠ Confira: ${c.avisos.join(' ')}` : '';
+        return { texto: `Pronto, ${primeiro}! Converti o ${anexoFonte.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).\n\n[Baixar ${c.nomeArquivo}](/api/compilacao/arquivo/${token})${aviso}` };
       }
-      const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
-      marcarProgresso(usuario.id, 'concluido', `Convertido: ${c.principal}`);
-      const aviso = c.avisos.length ? `\n\n⚠ Confira: ${c.avisos.join(' ')}` : '';
-      return { texto: `Pronto, ${primeiro}! Converti o ${anexoFonte.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).\n\n[Baixar ${c.nomeArquivo}](/api/compilacao/arquivo/${token})${aviso}` };
     }
   }
 

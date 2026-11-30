@@ -158,7 +158,7 @@ app.post('/api/clientes/:id/acessos/vscode', exigirLogin('equipe'), (c) => cofre
 app.put('/api/clientes/:id/acessos/vscode/:sid', exigirLogin('equipe'), (c) => cofre(c, async () => ({ mensagem: await salvarVscode(c.get('usuario'), idDe(c.req.param('id')), idDe(c.req.param('sid')), await corpoJson(c)) })));
 app.delete('/api/clientes/:id/acessos/vscode/:sid', exigirLogin('equipe'), (c) => cofre(c, async () => ({ mensagem: await excluirVscode(c.get('usuario'), idDe(c.req.param('id')), idDe(c.req.param('sid'))) })));
 
-// ---------------------------------------------------------------- Agente Claude dos chamados
+// ---------------------------------------------------------------- Agente dos chamados (Gemini)
 // O agente (sessões do Claude que a equipe acompanha) usa o cabeçalho
 // X-Agente-Token; a equipe revisa e aprova pela Mesa do agente. Nada vai
 // ao cliente sem uma pessoa aprovar.

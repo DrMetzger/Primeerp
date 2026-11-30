@@ -83,10 +83,10 @@ export default function PaginaConfiguracoes() {
             <div className="sm:col-span-2"><Campo rotulo="E-mails da equipe que recebem aviso de todo chamado/treinamento novo" dica="Um e-mail por linha."><textarea rows={3} {...campo('notificacao_emails_equipe')} className={CLASSE_AREA} /></Campo></div>
           </Secao>
 
-          <Secao icone={<Bot size={20} />} titulo="Agente Claude (Mesa do agente)" texto="Sessões do Claude passam pelos chamados em horário comercial, preparam análise, plano, fontes e resposta, e deixam tudo na Mesa do agente. Nada vai ao cliente sem alguém da equipe aprovar.">
+          <Secao icone={<Bot size={20} />} titulo="Agente dos chamados (Mesa do agente)" texto="O agente roda com a IA do Gemini (nunca Claude): passa pelos chamados em horário comercial, prepara análise, plano, fontes e resposta, e deixa tudo na Mesa do agente. Nada vai ao cliente sem alguém da equipe aprovar.">
             <TokenAgente />
           </Secao>
-          <Secao icone={<Bot size={20} />} titulo="IA nos chamados (Gemini)" texto="Só o botão Sugerir resposta dentro do chamado (nunca envia). O atendimento automático agora é o agente Claude, revisado pela equipe.">
+          <Secao icone={<Bot size={20} />} titulo="IA nos chamados (Gemini)" texto="Só o botão Sugerir resposta dentro do chamado (nunca envia). O atendimento automático é o agente da Mesa, que roda Gemini e é revisado pela equipe.">
             {senha('gemini_api_key', 'Chave de análise')}
             {senha('gemini_api_key_busca', 'Chave de busca')}
             <Campo rotulo="Modo">
