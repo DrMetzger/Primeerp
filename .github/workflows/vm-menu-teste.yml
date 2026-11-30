@@ -1,0 +1,75 @@
+name: VM - teste menu (inserir/remover TESTE CLIENTE)
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "inserir ou remover o item de teste"
+        required: true
+        default: "inserir"
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - name: aplica
+        env:
+          VM_IP: "${{ secrets.VM_IP }}"
+          USER_VM: "${{ secrets.USER_VM }}"
+          SSHPASS: "${{ secrets.PSW_VM }}"
+          ACAO: "${{ github.event.inputs.acao }}"
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP" "sudo ACAO='${ACAO}' bash -s" <<'R'
+          set -e
+          cat > /tmp/ph_menu_ins.sql <<'SQLEOF'
+          DO $$
+          DECLARE
+            v_menu text := '2026CBFCE2C041F1B97C28E8D4C3969C';
+            v_new  text := 'PRIMEHUBMENUTESTECLIENTE00000001';
+            v_item text := 'PRIMETEST1';
+            v_src  text;
+            v_rn_i bigint;
+            v_rn_n bigint;
+          BEGIN
+            SELECT i.i_id INTO v_src
+              FROM mpmenu_item i
+              JOIN mpmenu_i18n n ON n.n_paren_id=i.i_id AND n.n_lang='1' AND n.d_e_l_e_t_<>'*'
+              LEFT JOIN mpmenu_item ip ON ip.i_id=i.i_father
+              LEFT JOIN mpmenu_i18n np ON np.n_paren_id=ip.i_id AND np.n_lang='1'
+             WHERE i.i_id_menu=v_menu AND i.i_tp_menu='2' AND i.d_e_l_e_t_<>'*'
+               AND trim(n.n_desc) ILIKE 'cliente%'
+             ORDER BY (trim(coalesce(np.n_desc,'')) ILIKE '%cadastro%') DESC, i.i_order
+             LIMIT 1;
+            IF v_src IS NULL THEN RAISE NOTICE 'NENHUM item cliente no SIGAFAT'; RETURN; END IF;
+            DELETE FROM mpmenu_i18n WHERE n_paren_id=v_new;
+            DELETE FROM mpmenu_item WHERE i_id=v_new;
+            SELECT max(r_e_c_n_o_) INTO v_rn_i FROM mpmenu_item;
+            SELECT max(r_e_c_n_o_) INTO v_rn_n FROM mpmenu_i18n;
+            INSERT INTO mpmenu_item (i_id_menu,i_id,i_father,i_order,i_itemid,i_tp_menu,i_status,i_id_func,i_resname,i_type,i_tables,i_table_m,i_access,i_owner,i_module,i_default,d_e_l_e_t_,r_e_c_n_o_,r_e_c_d_e_l_)
+            SELECT i_id_menu,v_new,i_father,i_order+1,v_item,i_tp_menu,i_status,i_id_func,i_resname,i_type,i_tables,i_table_m,i_access,i_owner,i_module,i_default,' ',v_rn_i+1,0
+              FROM mpmenu_item WHERE i_id=v_src;
+            INSERT INTO mpmenu_i18n (n_paren_tp,n_paren_id,n_lang,n_desc,n_default,d_e_l_e_t_,r_e_c_n_o_,r_e_c_d_e_l_) VALUES
+              ('2',v_new,'1','TESTE CLIENTE','1',' ',v_rn_n+1,0),
+              ('2',v_new,'2','TESTE CLIENTE','1',' ',v_rn_n+2,0),
+              ('2',v_new,'3','TESTE CLIENTE','1',' ',v_rn_n+3,0);
+            RAISE NOTICE 'DUPLICADO de % para % (itemid %)', v_src, v_new, v_item;
+          END $$;
+          SELECT i.i_id, trim(i.i_itemid), i.i_order, trim(n.n_desc) AS rotulo, trim(f.f_function) AS rotina
+            FROM mpmenu_item i
+            LEFT JOIN mpmenu_i18n n ON n.n_paren_id=i.i_id AND n.n_lang='1'
+            LEFT JOIN mpmenu_function f ON f.f_id=i.i_id_func
+           WHERE i.i_id='PRIMEHUBMENUTESTECLIENTE00000001';
+          SQLEOF
+          cat > /tmp/ph_menu_rem.sql <<'SQLEOF'
+          BEGIN;
+          DELETE FROM mpmenu_i18n WHERE n_paren_id='PRIMEHUBMENUTESTECLIENTE00000001';
+          DELETE FROM mpmenu_item WHERE i_id='PRIMEHUBMENUTESTECLIENTE00000001';
+          COMMIT;
+          SELECT 'ainda_existe=' || count(*) FROM mpmenu_item WHERE i_id='PRIMEHUBMENUTESTECLIENTE00000001';
+          SQLEOF
+          if [ "$ACAO" = "remover" ]; then F=/tmp/ph_menu_rem.sql; else F=/tmp/ph_menu_ins.sql; fi
+          echo "== ACAO=$ACAO (arquivo $F)"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -d protheus -f "$F" 2>&1
+          rm -f /tmp/ph_menu_ins.sql /tmp/ph_menu_rem.sql
+          R
