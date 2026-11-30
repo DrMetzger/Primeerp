@@ -1,0 +1,46 @@
+name: VM - alvo do menu (SIGAFAT Cliente)
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - name: achar SIGAFAT + item Cadastro de Cliente + RECNOs
+        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
+          Q(){ sudo -u postgres psql -At -F '|' -d protheus -c "$1" 2>&1; }
+          echo "== menus (m_id | m_name | m_module | m_arqmenu | tem md5?)"
+          Q "SELECT m_id, trim(m_name), m_module, trim(m_arqmenu), (length(trim(coalesce(m_md5_file,'')))>0) FROM mpmenu_menu WHERE trim(m_name) ILIKE '%fat%' OR trim(m_name) ILIKE '%SIGAFAT%' OR m_module=2 ORDER BY m_module LIMIT 20;"
+          echo ""
+          echo "== TODOS os menus (resumo) p/ achar o de Faturamento"
+          Q "SELECT m_module, trim(m_name), m_id FROM mpmenu_menu ORDER BY m_module LIMIT 70;" | head -70
+          echo ""
+          echo "== itens 'Cliente%' que sao ROTINA (tp_menu=2) com caminho pai>avo>bisavo e rotina"
+          Q "SELECT i.i_id_menu, i.i_module, i.i_id, i.i_order, trim(f.f_function) AS rotina,
+                    trim(n.n_desc) AS item,
+                    trim(np.n_desc) AS pai,
+                    trim(na.n_desc) AS avo
+               FROM mpmenu_item i
+               JOIN mpmenu_i18n n  ON n.n_paren_id=i.i_id AND n.n_lang='1' AND n.d_e_l_e_t_<>'*'
+               LEFT JOIN mpmenu_function f ON f.f_id=i.i_id_func
+               LEFT JOIN mpmenu_item ip ON ip.i_id=i.i_father
+               LEFT JOIN mpmenu_i18n np ON np.n_paren_id=ip.i_id AND np.n_lang='1'
+               LEFT JOIN mpmenu_item ia ON ia.i_id=ip.i_father
+               LEFT JOIN mpmenu_i18n na ON na.n_paren_id=ia.i_id AND na.n_lang='1'
+              WHERE i.i_tp_menu='2' AND i.d_e_l_e_t_<>'*' AND trim(n.n_desc) ILIKE 'cliente%'
+                AND trim(f.f_function) IN ('MATA030','MATR030','MATA030A')
+              ORDER BY i.i_module, i.i_order LIMIT 30;"
+          echo ""
+          echo "== max RECNO por tabela (pra alocar novos)"
+          for T in mpmenu_item mpmenu_i18n mpmenu_function mpmenu_key_words; do
+            echo "$T max_recno=$(Q "SELECT max(r_e_c_n_o_) FROM $T;")"
+          done
+          echo ""
+          echo "== como e um i_itemid (amostras) e o f_id da MATR010"
+          Q "SELECT DISTINCT trim(i_itemid) FROM mpmenu_item WHERE trim(i_itemid)<>'' ORDER BY 1 LIMIT 5;"
+          Q "SELECT f_id, trim(f_function) FROM mpmenu_function WHERE trim(f_function) IN ('MATR010','MATA030');"
+          echo "(fim)"
+          R
