@@ -21,6 +21,9 @@ import { marcarProgresso } from './progresso-agente';
 const MODELOS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-flash-lite-latest', 'gemini-flash-latest'];
 const LIMITE_DIA = { equipe: 200, cliente: 40 } as const;
 const usoHoje = new Map<string, { dia: string; n: number }>();
+// Memória curta dos fontes anexados por usuário: ao pedir "compila e gera patch"
+// e depois responder só o servidor, a gente REAPROVEITA os anexos (não pede 2x).
+const fontesPendentes = new Map<number, { arquivos: { nome: string; conteudo: string }[]; quando: number }>();
 
 export interface MensagemChat { autor: 'pessoa' | 'assistente'; texto: string }
 export interface AcaoProposta { id: string; titulo: string; detalhe: string; arquivo: 'api_acoes.php'; campos: Record<string, string>; perigo?: boolean }
@@ -250,8 +253,7 @@ const FERRAMENTAS_EQUIPE: Ferramenta[] = [
       if (!r.ok) marcarProgresso(u.id, 'erro', `Erro ao compilar na ${alvo.nome}`, r.erro);
       else marcarProgresso(u.id, 'concluido', `Compilado na ${alvo.nome}`);
       if (!r.ok) return { ok: false, servidor: alvo.nome, erro: r.erro, dica: 'confira ambiente/senha do servidor e se o fonte compila' };
-      const tokenFonte = await guardarArtefato(nomeArquivo, Buffer.from(fonte, 'utf8'));
-      return { ok: true, servidor: alvo.nome, conversao: resumoConversao || undefined, nome_patch: r.nome, nome_fonte: nomeArquivo, baixar_patch: `/api/compilacao/arquivo/${r.token}`, baixar_fonte: `/api/compilacao/arquivo/${tokenFonte}`, instrucao_resposta: 'Diga o que mudou e entregue OS DOIS links: o do fonte (.prw) e o do patch (.ptm), dizendo em qual servidor compilou.' };
+      return { ok: true, servidor: alvo.nome, conversao: resumoConversao || undefined, nome_patch: r.nome, baixar_patch: `/api/compilacao/arquivo/${r.token}`, instrucao_resposta: 'Entregue SÓ o link do patch (.ptm) e diga em qual servidor compilou. NÃO devolva o fonte .prw — a pessoa já tem o fonte.' };
     },
   },
   {
@@ -520,56 +522,70 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
   // Faz EXATAMENTE o que foi pedido: COMPILAR/patch compila como está (não
   // converte sem pedir); CONVERTER só quando pedido. Erro honesto e específico.
   if (equipe) {
-    const anexoFonte = (anexos ?? []).find((a) => /\.(prw|tlpp|prx)$/i.test(a.nome) || pareceFonteADVPL(a.conteudo));
-    if (anexoFonte) {
+    // Junta TODOS os fontes anexados agora; se não veio nenhum, usa os LEMBRADOS
+    // (pra não pedir os anexos de novo só porque você respondeu o servidor).
+    const fontesAgora = (anexos ?? []).filter((a) => /\.(prw|tlpp|prx)$/i.test(a.nome) || pareceFonteADVPL(a.conteudo)).map((a) => ({ nome: a.nome, conteudo: a.conteudo }));
+    if (fontesAgora.length) fontesPendentes.set(usuario.id, { arquivos: fontesAgora, quando: Date.now() });
+    const lembrado = fontesPendentes.get(usuario.id);
+    const fontes = fontesAgora.length ? fontesAgora : (lembrado && Date.now() - lembrado.quando < 15 * 60_000 ? lembrado.arquivos : []);
+
+    if (fontes.length) {
       const msg = mensagem.toLowerCase();
       const falasAssist = historico.slice(-3).filter((m) => m.autor === 'assistente').map((m) => m.texto.toLowerCase()).join(' ');
       const pediuCompilar = /\b(compil\w*|patch|\.ptm|aplicar)\b/.test(msg) || /em qual servidor|qual servidor|gerar o patch|compilar e gerar/.test(falasAssist);
       const pediuConverter = /\b(convert\w*|convers[aã]o|user function|vira user)\b/.test(msg);
+      const nomes = fontes.map((f) => f.nome).join(', ');
 
-      // 1) COMPILAR + PATCH (só admin), compilando o fonte COMO ESTÁ.
+      // 1) COMPILAR + PATCH (só admin): compila TODOS os fontes numa ÚNICA patch,
+      //    COMO ESTÃO (não converte sem pedir). Devolve SÓ a patch.
       if (pediuCompilar) {
-        if (!podeCompilacao(usuario)) return { texto: `${primeiro}, compilar e gerar o patch é só para administradores. Posso te entregar ou converter o fonte, mas o patch quem gera é um admin.` };
-        if (!pareceFonteADVPL(anexoFonte.conteudo)) return { texto: `${primeiro}, o arquivo ${anexoFonte.nome} está binário/ilegível — não dá pra compilar. Me manda o fonte em TEXTO (ADVPL).` };
+        if (!podeCompilacao(usuario)) return { texto: `${primeiro}, compilar e gerar o patch é só para administradores.` };
+        const ilegiveis = fontes.filter((f) => !pareceFonteADVPL(f.conteudo)).map((f) => f.nome);
+        if (ilegiveis.length) return { texto: `${primeiro}, ${ilegiveis.length === 1 ? `o arquivo ${ilegiveis[0]} está` : `os arquivos ${ilegiveis.join(', ')} estão`} binário/ilegível — não dá pra compilar. Me manda em TEXTO (ADVPL).` };
         const alvos = await listarAlvos(usuario);
         const busca = (mensagem + ' ' + historico.slice(-4).filter((m) => m.autor === 'pessoa').map((m) => m.texto).join(' ')).toLowerCase();
         const candidatos = alvos.filter((x) => (x.slug && busca.includes(x.slug.toLowerCase())) || busca.includes(x.nome.toLowerCase()) || (x.grupo && busca.includes(x.grupo.toLowerCase())));
         let alvo = candidatos.length === 1 ? candidatos[0] : undefined;
         if (!alvo && /\b(base|nossa vm|vm da prime|na vm|prime ?erp)\b/.test(busca)) alvo = alvos.find((x) => x.slug === 'base' || /\bbase\b|prime/i.test(x.nome));
-        if (!alvo) return { texto: `${primeiro}, em qual servidor eu compilo o ${anexoFonte.nome}? Opções:\n${alvos.map((x) => `• ${x.grupo ? x.grupo + ' — ' : ''}${x.nome}`).join('\n')}\n\nResponde o servidor e anexa o fonte de novo que eu gero o patch.` };
-        let fonte = anexoFonte.conteudo;
-        let nomeArquivo = anexoFonte.nome.replace(/[^\w.\-]/g, '_');
-        if (!/\.(prw|tlpp|prx)$/i.test(nomeArquivo)) nomeArquivo += '.prw';
-        let resumoConv = '';
-        if (pediuConverter) { const c = converterRelatorio(fonte, nomeArquivo.replace(/\.(prw|tlpp|prx)$/i, ''), usuario.nome); if (c.funcoes.length) { fonte = c.fonte; nomeArquivo = c.nomeArquivo; resumoConv = ` (convertido para ${c.principal})`; } }
-        marcarProgresso(usuario.id, 'compilando', `Compilando ${nomeArquivo} na ${alvo.nome}…`);
-        const r = await compilarFonte(usuario, alvo.slug, [{ nome: nomeArquivo, conteudo_base64: Buffer.from(fonte, 'utf8').toString('base64') }]);
+        if (!alvo) return { texto: `${primeiro}, em qual servidor eu compilo ${fontes.length > 1 ? `os ${fontes.length} fontes (${nomes})` : `o ${nomes}`}? Opções:\n${alvos.map((x) => `• ${x.grupo ? x.grupo + ' — ' : ''}${x.nome}`).join('\n')}\n\nResponde só o servidor — eu já estou com os arquivos aqui.` };
+        const arquivos = fontes.map((f) => {
+          let nome = f.nome.replace(/[^\w.\-]/g, '_');
+          if (!/\.(prw|tlpp|prx)$/i.test(nome)) nome += '.prw';
+          let conteudo = f.conteudo;
+          if (pediuConverter) { const c = converterRelatorio(conteudo, nome.replace(/\.(prw|tlpp|prx)$/i, ''), usuario.nome); if (c.funcoes.length) { conteudo = c.fonte; nome = c.nomeArquivo; } }
+          return { nome, conteudo_base64: Buffer.from(conteudo, 'utf8').toString('base64') };
+        });
+        marcarProgresso(usuario.id, 'compilando', `Compilando ${arquivos.length} fonte(s) na ${alvo.nome}…`);
+        const r = await compilarFonte(usuario, alvo.slug, arquivos);
         if (!r.ok) {
           marcarProgresso(usuario.id, 'erro', `Erro ao compilar na ${alvo.nome}`, r.erro);
-          return { texto: `${primeiro}, compilei o ${nomeArquivo} na ${alvo.nome} e o servidor acusou ERRO de compilação (não é bug meu, é o fonte/ambiente):\n\n${(r.erro || 'sem detalhe').slice(0, 1800)}\n\nCorrige o fonte e me manda de novo, ou me diz que eu tento em outro servidor.` };
+          return { texto: `${primeiro}, compilei na ${alvo.nome} e o servidor acusou ERRO de compilação (é o fonte/ambiente, não bug meu):\n\n${(r.erro || 'sem detalhe').slice(0, 1800)}\n\nCorrige e manda de novo, ou me diz pra tentar em outro servidor.` };
         }
-        const tokenFonte = await guardarArtefato(nomeArquivo, Buffer.from(fonte, 'utf8'));
+        fontesPendentes.delete(usuario.id);
         marcarProgresso(usuario.id, 'concluido', `Compilado na ${alvo.nome}`);
-        return { texto: `Pronto, ${primeiro}! Compilei o ${nomeArquivo} na ${alvo.nome}${resumoConv} e gerei o patch.\n\n[Baixar patch ${r.nome}](/api/compilacao/arquivo/${r.token})\n[Baixar fonte ${nomeArquivo}](/api/compilacao/arquivo/${tokenFonte})` };
+        const lista = arquivos.map((a) => a.nome).join(', ');
+        return { texto: `Pronto, ${primeiro}! Compilei ${arquivos.length > 1 ? `os ${arquivos.length} fontes (${lista})` : lista} na ${alvo.nome} e gerei UMA patch com ${arquivos.length > 1 ? 'todos' : 'o fonte'}.\n\n[Baixar patch ${r.nome}](/api/compilacao/arquivo/${r.token})` };
       }
 
       // 2) CONVERTER (sem compilar) — só quando pedido explicitamente.
       if (pediuConverter) {
-        marcarProgresso(usuario.id, 'convertendo', `Convertendo ${anexoFonte.nome}…`);
-        if (!pareceFonteADVPL(anexoFonte.conteudo)) {
+        const alvoFonte = fontes[0];
+        if (!alvoFonte) return { texto: `${primeiro}, me manda o fonte pra converter.` };
+        marcarProgresso(usuario.id, 'convertendo', `Convertendo ${alvoFonte.nome}…`);
+        if (!pareceFonteADVPL(alvoFonte.conteudo)) {
           marcarProgresso(usuario.id, 'concluido', 'Anexo ilegível');
-          return { texto: `${primeiro}, o arquivo ${anexoFonte.nome} que você anexou está em formato binário/compilado — não é um fonte .prw de texto. Me manda o fonte em TEXTO (ADVPL) que eu converto na hora.` };
+          return { texto: `${primeiro}, o arquivo ${alvoFonte.nome} está em formato binário/compilado — não é um fonte .prw de texto. Me manda o fonte em TEXTO (ADVPL) que eu converto na hora.` };
         }
-        const base = anexoFonte.nome.replace(/\.(prw|tlpp|prx)$/i, '');
-        const c = converterRelatorio(anexoFonte.conteudo, base || 'RELATORIO', usuario.nome);
+        const base = alvoFonte.nome.replace(/\.(prw|tlpp|prx)$/i, '');
+        const c = converterRelatorio(alvoFonte.conteudo, base || 'RELATORIO', usuario.nome);
         if (!c.funcoes.length) {
           marcarProgresso(usuario.id, 'concluido', 'Sem Function');
-          return { texto: `${primeiro}, abri o ${anexoFonte.nome} mas não encontrei nenhuma Function ADVPL pra converter. Confira se é mesmo o fonte do relatório.` };
+          return { texto: `${primeiro}, abri o ${alvoFonte.nome} mas não encontrei nenhuma Function ADVPL pra converter. Confira se é mesmo o fonte do relatório.` };
         }
         const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
         marcarProgresso(usuario.id, 'concluido', `Convertido: ${c.principal}`);
         const aviso = c.avisos.length ? `\n\n⚠ Confira: ${c.avisos.join(' ')}` : '';
-        return { texto: `Pronto, ${primeiro}! Converti o ${anexoFonte.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).\n\n[Baixar ${c.nomeArquivo}](/api/compilacao/arquivo/${token})${aviso}` };
+        return { texto: `Pronto, ${primeiro}! Converti o ${alvoFonte.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).\n\n[Baixar ${c.nomeArquivo}](/api/compilacao/arquivo/${token})${aviso}` };
       }
     }
   }
