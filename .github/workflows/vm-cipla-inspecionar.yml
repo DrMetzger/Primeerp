@@ -19,17 +19,19 @@ jobs:
           rm -rf /tmp/fa && mkdir -p /tmp/fa && tar -xzf /tmp/adm.tgz -C /tmp/fa
           echo "== funcoes no arquivo a compilar (prova do nome <=10):"
           grep -nE '^(User|Static) Function' /tmp/fa/PRMADMLIB.prw
-          echo "== para REST p/ liberar o lock do custom.rpo"
-          systemctl stop totvsappserver-rest 2>/dev/null
-          for i in 1 2 3 4 5; do pgrep -f 'appserver_rest.ini' >/dev/null || break; sleep 2; done
-          pkill -f 'appserver_rest.ini' 2>/dev/null; sleep 2
+          echo "== restart limpo (sequencia que compila verde no diag-base)"
+          systemctl stop totvsappserver totvsappserver-rest 2>/dev/null
+          pkill -9 -f appsrvlinux 2>/dev/null; sleep 5
+          systemctl start totvsappserver
+          for i in $(seq 1 50); do ss -tlnH | grep -q ':8089 ' && break; sleep 3; done; sleep 25
+          echo "principal 8089: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/)"
           MK=$(wc -l < "$CON" 2>/dev/null || echo 1)
-          echo "== compila via primehub-tdscli (cuida de licenca + rpo)"
+          echo "== compila via primehub-tdscli (REST parado, rpo livre)"
           OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
           echo "compile: $OUT"
           if ! echo "$OUT" | grep -q '"ok": true'; then
-            echo "!! FALHOU - console novo do AppServer:"
-            tail -n +$MK "$CON" 2>/dev/null | grep -aiE 'PRMADMLIB|PRMINSP|error|erro|warning|aviso|linha|line [0-9]|undefined|not found|C[0-9]{4}' | grep -aviE 'psw=|senha|GET,|POST,|FWLSMANAGER|webmonitor|thread pool|deleting (thread|server)|tConnn' | tail -25
+            echo "!! FALHOU - console verbatim apos 'Compiling PRMADMLIB.prw':"
+            tail -n +$MK "$CON" 2>/dev/null | awk '/Compiling PRMADMLIB.prw/{f=1} f' | grep -aviE 'psw=|senha' | head -25
             exit 1
           fi
           echo "== garante REST e espera 8095"
