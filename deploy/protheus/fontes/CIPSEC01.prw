@@ -92,6 +92,20 @@ User Function CIPSEC01(cModo, cArq, lConfirma)
 Return Nil
 
 //-------------------------------------------------------------------
+// Wrapper headless do DIAG (chamavel por outro fonte / REST).
+// Devolve o texto do diagnostico (so leitura).
+//-------------------------------------------------------------------
+User Function CIPDIAG()
+    Local cGrpMdl := ""
+    Local cTxt    := ""
+    Begin Sequence
+        cTxt := CipDiag(@cGrpMdl)
+    Recover
+        cTxt := "EXCECAO no DIAG (ver console.log)."
+    End Sequence
+Return cTxt
+
+//-------------------------------------------------------------------
 // Menu simples de modo (interativo).
 //-------------------------------------------------------------------
 Static Function CipMenu()
@@ -256,7 +270,8 @@ Return lRet
 //-------------------------------------------------------------------
 Static Function CipDiag(cGrpMdl)
     Local cTxt  := ""
-    Local aCand := {"FWGRPACCOUNTDATA", "FWGROUPACCOUNTDATA", "GRPACCOUNTDATA"}
+    Local aCand := {"FWGRPACCOUNTDATA", "FWGROUPACCOUNTDATA", "GRPACCOUNTDATA", ;
+                    "FWCADGRUPO", "FWUSERGROUP", "GRUPO", "FWGROUP"}
     Local nI    := 0
     Local cId   := ""
     Local oMdl  := Nil
@@ -264,7 +279,7 @@ Static Function CipDiag(cGrpMdl)
     Default cGrpMdl := ""
     cGrpMdl := ""
 
-    cTxt += "Diagnostico (so leitura) - API de seguranca" + CRLF
+    cTxt += "=== CIPSEC01 DIAG - API de seguranca (so leitura) ===" + CRLF
 
     For nI := 1 To Len(aCand)
         cId  := aCand[nI]
@@ -277,10 +292,12 @@ Static Function CipDiag(cGrpMdl)
         If oMdl == Nil
             cTxt += "model " + cId + ": nao carrega" + CRLF
         Else
-            cTxt += "model " + cId + ": OK" + CRLF
+            cTxt += "-------------------------------------------" + CRLF
+            cTxt += "model " + cId + ": CARREGA OK" + CRLF
             If Empty(cGrpMdl)
                 cGrpMdl := cId
             EndIf
+            cTxt += CipMdlDmp(oMdl)
             Begin Sequence
                 oMdl:Destroy()
             Recover
@@ -288,15 +305,122 @@ Static Function CipDiag(cGrpMdl)
         EndIf
     Next nI
 
+    cTxt += "-------------------------------------------" + CRLF
     If Empty(cGrpMdl)
         cTxt += "Nenhum model de grupo conhecido carregou nesta versao." + CRLF
-        cTxt += "Enviar este resultado para a equipe Prime ERP." + CRLF
     Else
         cTxt += "Model de grupo em uso: " + cGrpMdl + CRLF
     EndIf
 
-    ConOut("CIPSEC01-DIAG: " + cTxt)
+    ConOut("CIPSEC01-DIAG: " + CRLF + cTxt)
 Return cTxt
+
+//-------------------------------------------------------------------
+// Disseca um model MVC carregado: lista sub-models e campos de cada um,
+// tentando varios encadeamentos de metodo (defensivo - nada derruba o
+// servidor). O objetivo e descobrir os IDs de sub-model e os nomes de
+// campo REAIS desta versao (grupo e acesso por rotina).
+//-------------------------------------------------------------------
+Static Function CipMdlDmp(oMdl)
+    Local cT    := ""
+    Local aSub  := {"DATAGROUP", "GROUPMASTER", "GRPMASTER", "MASTER", "FORMGROUP", ;
+                    "DATAGRP", "GRPACCOUNT", "ACCESSDETAIL", "DATAACCESS", "ROUTINES", ;
+                    "GRIDROTINAS", "DETAIL", "GRPDET"}
+    Local nI    := 0
+    Local oSub  := Nil
+    Local aF    := Nil
+
+    Begin Sequence
+        oMdl:Activate()
+        cT += "  (activate ok)" + CRLF
+    Recover
+        cT += "  (activate falhou - segue mesmo assim)" + CRLF
+    End Sequence
+
+    // estrutura da raiz
+    aF := Nil
+    Begin Sequence
+        aF := oMdl:GetModel():GetStruct():GetFields()
+    Recover
+        aF := Nil
+    End Sequence
+    If ValType(aF) == "A"
+        cT += "  ROOT struct: " + cValToChar(Len(aF)) + " campos" + CRLF
+        cT += CipFlds(aF)
+    Else
+        cT += "  ROOT struct: nao introspectavel por GetModel():GetStruct()" + CRLF
+    EndIf
+
+    // tenta cada id de sub-model conhecido
+    For nI := 1 To Len(aSub)
+        oSub := Nil
+        Begin Sequence
+            oSub := oMdl:GetModel(aSub[nI])
+        Recover
+            oSub := Nil
+        End Sequence
+        If oSub == Nil
+            Loop
+        EndIf
+        cT += "  submodel [" + aSub[nI] + "]: EXISTE" + CRLF
+        aF := Nil
+        Begin Sequence
+            aF := oSub:GetStruct():GetFields()
+        Recover
+            aF := Nil
+        End Sequence
+        If ValType(aF) == "A"
+            cT += "    campos (" + cValToChar(Len(aF)) + "):" + CRLF
+            cT += CipFlds(aF)
+        Else
+            cT += "    (sem GetStruct:GetFields)" + CRLF
+        EndIf
+    Next nI
+
+    Begin Sequence
+        oMdl:DeActivate()
+    Recover
+    End Sequence
+Return cT
+
+//-------------------------------------------------------------------
+// Imprime as primeiras linhas de uma lista de campos de struct MVC.
+// Nao sei a posicao exata do nome nesta versao, entao mostro varias
+// posicoes de cada linha pra identificar o layout real.
+//-------------------------------------------------------------------
+Static Function CipFlds(aF)
+    Local c  := ""
+    Local n  := 0
+    For n := 1 To Len(aF)
+        c += "      " + CipRow(aF[n]) + CRLF
+        If n >= 25
+            c += "      ..." + CRLF
+            Exit
+        EndIf
+    Next n
+Return c
+
+//-------------------------------------------------------------------
+// Renderiza uma linha (array) de struct de forma segura (posicoes 1..6).
+//-------------------------------------------------------------------
+Static Function CipRow(aRow)
+    Local c := ""
+    Local n := 0
+    Local nM := 6
+    If ValType(aRow) != "A"
+        Return cValToChar(aRow)
+    EndIf
+    If Len(aRow) < nM
+        nM := Len(aRow)
+    EndIf
+    For n := 1 To nM
+        If ValType(aRow[n]) $ "CN L"
+            c += "|" + cValToChar(aRow[n])
+        Else
+            c += "|" + ValType(aRow[n])
+        EndIf
+    Next n
+Return c
 
 //-------------------------------------------------------------------
 // GRUPOS: cria/atualiza os grupos via MVC (mesmo padrao do FWUSERACCOUNTDATA).

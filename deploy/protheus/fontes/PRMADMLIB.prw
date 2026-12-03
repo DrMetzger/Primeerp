@@ -32,6 +32,12 @@ User Function PRMADM(cAcao, oJson, oResp)
     Case cAcao == "criar_usuario"
         lOk := PRMADMUsr(oJson, oResp, @cErro)
 
+    Case cAcao == "cipdiag"
+        // Diagnostico SO LEITURA da API de seguranca (CIPSEC01).
+        oResp['ok']    := .T.
+        oResp['dados'] := U_CIPDIAG()
+        Return .T.
+
     Case cAcao == "menu"
         // EM IMPLEMENTACAO: gravar em MPMENU_* varia por versao; nao grava as cegas.
         oResp['ok']   := .F.
@@ -90,6 +96,13 @@ User Function PRMNEWU(cLogin, cNome, cSenha, cEmail, cErro)
     Local oModel
     Local lRet := .F.
     Local aErro
+
+    Default cLogin := ""
+    Default cNome  := ""
+    Default cSenha := ""
+    Default cEmail := ""
+    Default cErro  := ""
+
     // Ambiente transacional/log que o contexto REST nao inicializa.
     Private __TTSINUSE := 0
     Private __TTSKEEP  := .F.
@@ -97,11 +110,6 @@ User Function PRMNEWU(cLogin, cNome, cSenha, cEmail, cErro)
     Private __TTSBREAK := {}
     Private __CLOGSIGA := ""
 
-    Default cLogin := ""
-    Default cNome  := ""
-    Default cSenha := ""
-    Default cEmail := ""
-    Default cErro  := ""
     cErro := ""
 
     If Empty(cLogin) .Or. Empty(cNome)
