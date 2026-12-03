@@ -528,11 +528,12 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
         oMdl:Activate()
         // Estrutura REAL descoberta no DIAG: model FWGROUPACCOUNTDATA,
         // submodel DATAGROUP, codigo=GR__CODIGO (C28), nome=GR__NOME (C30).
-        lS1 := oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
+        xChk := oMdl:SetValue("DATAGROUP", "GR__ID", Left(cCod, 6))  // tenta a chave 6 chars
+        lS1  := oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
         If !lS1
             aErro := oMdl:GetErrorMessage()
             If ValType(aErro) == "A" .And. Len(aErro) >= 6
-                cErr := "SetValue GR__CODIGO rejeitou: [" + cValToChar(aErro[5]) + "] " + cValToChar(aErro[6])
+                cErr := "SetValue GR__CODIGO rejeitou[GR__ID set=" + cValToChar(xChk) + "]: [" + cValToChar(aErro[5]) + "] " + cValToChar(aErro[6])
             EndIf
         EndIf
         lS2 := oMdl:SetValue("DATAGROUP", "GR__NOME", cDesc)
