@@ -23,8 +23,13 @@ jobs:
           sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" "sudo A='$A' bash -s" <<'R'
           set +e
           rm -rf /tmp/lint && mkdir -p /tmp/lint && tar -xzf /tmp/lint.tgz -C /tmp/lint
-          TL=$(find /opt/totvs/tdscli -name totvsls -type f 2>/dev/null | head -1)
-          echo "totvsls=$TL"
+          echo "=== binarios candidatos ==="
+          find /opt/totvs -maxdepth 6 -type f \( -name 'totvsls*' -o -name 'advpls*' -o -name 't_compile*' -o -name '*ompile*' \) 2>/dev/null | head -20
+          echo "=== conteudo bin/linux do tdscli ==="
+          ls -la /opt/totvs/tdscli/bin/linux/ 2>/dev/null; ls -la /opt/totvs/tdscli/legado/ 2>/dev/null | head
+          TL=$(find /opt/totvs -maxdepth 6 -type f -name 'totvsls*' 2>/dev/null | head -1)
+          [ -z "$TL" ] && TL=/opt/totvs/tdscli/bin/linux/advpls
+          echo "usando=$TL"
           INC="/opt/totvs/protheus12/protheus/include;/tmp/lint/"
           OUT=/tmp/lint/diag.json
           rm -f "$OUT"
