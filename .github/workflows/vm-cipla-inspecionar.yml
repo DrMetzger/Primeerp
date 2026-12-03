@@ -27,13 +27,11 @@ jobs:
           OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
           echo "compile: $OUT"
           if ! echo "$OUT" | grep -q '"ok": true'; then
-            echo "!! COMPILE FALHOU - diagnostico do totvsls:"
-            for f in $(find /tmp -maxdepth 1 -name 'tds-ls.*' -newermt '-3 min' 2>/dev/null); do
-              echo "--- $f ---"; cat "$f" 2>/dev/null | head -40
-            done
-            CL=/opt/totvs/tdscli/compilar
-            echo "--- cli.log (problems) ---"
-            grep -aiE 'problem|diagnostic|error|warning|:[0-9]+:[0-9]+|col |line [0-9]' $CL/cli.log 2>/dev/null | grep -aviE 'psw=|password|senha' | tail -25
+            echo "!! COMPILE FALHOU - console do AppServer (erro server-side):"
+            CON=/opt/totvs/protheus12/protheus/bin/appserver/console.log
+            [ -f "$CON" ] || CON=$(find /opt/totvs/protheus12 -maxdepth 4 -name console.log 2>/dev/null | head -1)
+            echo "console=$CON"
+            grep -aiE 'PRMADMLIB|error|erro|warning|aviso|line|linha|undefined|not found|nao encontr|compil|C[0-9]{4}|\.prw' "$CON" 2>/dev/null | grep -aviE 'psw=|password|senha|GET,|POST,' | tail -30
             echo "-- restaurando RPO e religando REST --"
             cp -f $RPO.antes-cipla $RPO 2>/dev/null; systemctl start totvsappserver-rest 2>/dev/null
             exit 1
