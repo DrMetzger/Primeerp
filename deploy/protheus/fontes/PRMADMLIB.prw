@@ -41,7 +41,7 @@ User Function PRMADM(cAcao, oJson, oResp)
     Case cAcao == "inspecionar"
         // SOMENTE LEITURA: descobre o model de grupo e o formato do acesso
         // por rotina nesta versao, para desenvolver o importador sem chutar.
-        Return PRMADMInspect(oResp)
+        Return PRMINSP(oResp)
 
     Otherwise
         oResp['ok']   := .F.
@@ -83,7 +83,7 @@ Return lOk
 // GetAccessList(), AllGroups() e um grupo existente. Serve so para o
 // desenvolvimento do importador de privilegios da CIPLA.
 //-------------------------------------------------------------------
-Static Function PRMADMInspect(oResp)
+Static Function PRMINSP(oResp)
     Local cTxt   := ""
     Local aCand  := {"FWGRPACCOUNTDATA", "FWGROUPACCOUNTDATA", "GRPACCOUNTDATA", "FWUSERACCOUNTDATA"}
     Local nI     := 0
