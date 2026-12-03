@@ -98,11 +98,13 @@ Return Nil
 User Function CIPDIAG()
     Local cGrpMdl := ""
     Local cTxt    := ""
+    Local bBlk    := ErrorBlock({|e| Break(e)})  // faz Begin Sequence capturar erro de runtime
     Begin Sequence
         cTxt := CipDiag(@cGrpMdl)
     Recover
-        cTxt := "EXCECAO no DIAG (ver console.log)."
+        cTxt := "EXCECAO no DIAG (ver console_rest.log)."
     End Sequence
+    ErrorBlock(bBlk)
 Return cTxt
 
 //-------------------------------------------------------------------
