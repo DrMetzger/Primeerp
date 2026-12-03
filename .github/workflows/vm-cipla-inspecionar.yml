@@ -26,7 +26,14 @@ jobs:
           rm -rf /tmp/fa && mkdir -p /tmp/fa && tar -xzf /tmp/adm.tgz -C /tmp/fa
           OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
           echo "compile: $OUT"
-          echo "$OUT" | grep -q '"ok": true' || { echo "!! COMPILE FALHOU - restaurando RPO"; cp -f $RPO.antes-cipla $RPO 2>/dev/null; systemctl start totvsappserver-rest 2>/dev/null; exit 1; }
+          if ! echo "$OUT" | grep -q '"ok": true'; then
+            echo "!! COMPILE FALHOU - erro real do compilador:"
+            CL=/opt/totvs/tdscli/compilar
+            grep -aiE 'error|warning|line |linha|undefined|unexpected|unterminated|expected|invalid|PRMADM|CIPLA|\.prw' $CL/cli.log $CL/saida.txt $CL/exec.log 2>/dev/null | grep -aviE 'psw=|password|senha' | tail -30
+            echo "-- restaurando RPO e religando REST --"
+            cp -f $RPO.antes-cipla $RPO 2>/dev/null; systemctl start totvsappserver-rest 2>/dev/null
+            exit 1
+          fi
           echo "== religa REST e espera 8095"
           systemctl start totvsappserver-rest 2>/dev/null
           for i in $(seq 1 40); do ss -tlnH | grep -q ':8095 ' && break; sleep 3; done; sleep 20
