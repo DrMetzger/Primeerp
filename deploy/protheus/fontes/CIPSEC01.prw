@@ -529,6 +529,12 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
         // Estrutura REAL descoberta no DIAG: model FWGROUPACCOUNTDATA,
         // submodel DATAGROUP, codigo=GR__CODIGO (C28), nome=GR__NOME (C30).
         lS1 := oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
+        If !lS1
+            aErro := oMdl:GetErrorMessage()
+            If ValType(aErro) == "A" .And. Len(aErro) >= 6
+                cErr := "SetValue GR__CODIGO rejeitou: [" + cValToChar(aErro[5]) + "] " + cValToChar(aErro[6])
+            EndIf
+        EndIf
         lS2 := oMdl:SetValue("DATAGROUP", "GR__NOME", cDesc)
         xChk := oMdl:GetValue("DATAGROUP", "GR__CODIGO")
         If oMdl:VldData()
@@ -536,12 +542,10 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
             lRet := .T.
         Else
             aErro := oMdl:GetErrorMessage()
-            cErr := "set1=" + cValToChar(lS1) + " set2=" + cValToChar(lS2) + ;
-                    " lidoGR__CODIGO=[" + cValToChar(xChk) + "] VldData=F"
-            If ValType(aErro) == "A"
-                For nK := 1 To Len(aErro)
-                    cErr += " [" + cValToChar(nK) + "]=" + cValToChar(aErro[nK])
-                Next nK
+            cErr += " | set1=" + cValToChar(lS1) + " set2=" + cValToChar(lS2) + ;
+                    " lidoGR__CODIGO=[" + AllTrim(cValToChar(xChk)) + "] VldData=F"
+            If ValType(aErro) == "A" .And. Len(aErro) >= 6
+                cErr += " msg6=" + cValToChar(aErro[6])
             EndIf
         EndIf
         Begin Sequence ; oMdl:DeActivate() ; Recover ; End Sequence
