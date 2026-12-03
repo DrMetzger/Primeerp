@@ -507,6 +507,7 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
     Local aErro
     Local oErr
     Local bBlk
+    Local nK := 0
     // Ambiente transacional que o contexto headless pode nao ter.
     Private __TTSINUSE := 0
     Private __TTSKEEP  := .F.
@@ -531,10 +532,13 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
             lRet := .T.
         Else
             aErro := oMdl:GetErrorMessage()
-            If ValType(aErro) == "A" .And. Len(aErro) >= 6
-                cErr := cValToChar(aErro[6])
+            cErr := "VldData=F"
+            If ValType(aErro) == "A"
+                For nK := 1 To Len(aErro)
+                    cErr += " [" + cValToChar(nK) + "]=" + cValToChar(aErro[nK])
+                Next nK
             Else
-                cErr := "VldData falhou"
+                cErr += " (GetErrorMessage nao-array: " + ValType(aErro) + ")"
             EndIf
         EndIf
         Begin Sequence ; oMdl:DeActivate() ; Recover ; End Sequence
