@@ -88,9 +88,9 @@ Static Function PRMADMInspect(oResp)
     Local aLin  := {}
     Local cTxt  := ""
     Local nI, nJ, oModel, oSub, oStru, aFlds, cId
-    Local aAcc, aGrp
+    Local aAcc, aGrp, nMax
 
-    AAdd(aLin, "build=" + cValToChar(GetSrvProfString("version", "")) + " ver=" + cValToChar(GetVersao(.F.)))
+    AAdd(aLin, "sonda de seguranca - so leitura")
 
     // 1) quais models de grupo/usuario carregam nesta versao
     For nI := 1 To Len(aCand)
@@ -127,22 +127,24 @@ Static Function PRMADMInspect(oResp)
         End Sequence
     Next nI
 
-    // 2) GetAccessList() - itens de acesso do sistema
+    // 2) GetAccessList() - itens de acesso do sistema (via macro: resolve em runtime)
     Begin Sequence
-        aAcc := GetAccessList()
+        aAcc := &("GetAccessList()")
         AAdd(aLin, "GetAccessList len=" + cValToChar(Len(aAcc)))
-        For nI := 1 To Min(20, Len(aAcc))
+        nMax := If(Len(aAcc) < 20, Len(aAcc), 20)
+        For nI := 1 To nMax
             AAdd(aLin, "  acc[" + cValToChar(nI) + "]=" + DumpElem(aAcc[nI]))
         Next nI
     Recover
         AAdd(aLin, "GetAccessList = ERRO/inexistente")
     End Sequence
 
-    // 3) AllGroups() - grupos ja cadastrados
+    // 3) AllGroups() - grupos ja cadastrados (via macro: resolve em runtime)
     Begin Sequence
-        aGrp := AllGroups()
+        aGrp := &("AllGroups()")
         AAdd(aLin, "AllGroups len=" + cValToChar(Len(aGrp)))
-        For nI := 1 To Min(5, Len(aGrp))
+        nMax := If(Len(aGrp) < 5, Len(aGrp), 5)
+        For nI := 1 To nMax
             AAdd(aLin, "  grp[" + cValToChar(nI) + "]=" + DumpElem(aGrp[nI]))
         Next nI
     Recover
