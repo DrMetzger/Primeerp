@@ -1,0 +1,31 @@
+name: VM - subir licenca e testar compile
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - name: sobe licenseVirtual e compila UF trivial
+        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
+          set -u
+          echo "== estado antes:"
+          for S in licenseVirtual totvsappserver totvsdbaccess; do
+            echo "$S = $(systemctl is-active $S 2>/dev/null) / enabled=$(systemctl is-enabled $S 2>/dev/null)"
+          done
+          echo "porta 5555 antes: $(ss -tlnH | grep -c ':5555 ')"
+          echo "== subindo licenseVirtual:"
+          systemctl start licenseVirtual 2>&1 || echo "start retornou erro"
+          for i in $(seq 1 20); do ss -tlnH | grep -q ':5555 ' && break; sleep 2; done
+          echo "porta 5555 depois: $(ss -tlnH | grep -c ':5555 ')"
+          systemctl status licenseVirtual --no-pager -l 2>&1 | head -12
+          echo "== validar auth na base (sem mexer em mais nada):"
+          /usr/local/bin/primehub-tdscli validar base 2>/dev/null | tail -1
+          echo "== compila UF trivial:"
+          W=$(mktemp -d); printf 'User Function XLIC01()\nReturn .T.\n' > $W/xlic01.prw
+          systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base "$W" 2>/dev/null | tail -1
+          rm -rf "$W"
+          R
