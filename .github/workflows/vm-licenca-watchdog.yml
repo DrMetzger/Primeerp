@@ -1,0 +1,28 @@
+name: VM - licenca Restart=always
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - name: drop-in Restart=always no licenseVirtual
+        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
+          set -e
+          mkdir -p /etc/systemd/system/licenseVirtual.service.d
+          cat > /etc/systemd/system/licenseVirtual.service.d/restart.conf <<'EOF'
+          [Service]
+          Restart=always
+          RestartSec=5
+          StartLimitIntervalSec=0
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now licenseVirtual 2>&1 | tail -1 || true
+          systemctl restart licenseVirtual
+          for i in $(seq 1 20); do ss -tlnH | grep -q ':5555 ' && break; sleep 2; done
+          echo "5555 no ar: $(ss -tlnH | grep -c ':5555 ')"
+          systemctl show licenseVirtual -p Restart -p RestartUSec
+          R

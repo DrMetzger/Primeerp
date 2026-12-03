@@ -20,6 +20,9 @@ on:
       - .github/workflows/vm-tdscli.yml
       - .github/workflows/vm-conferir-token.yml
       - .github/workflows/vm-protheus-log.yml
+      - .github/workflows/vm-licenca-watchdog.yml
+      - .github/workflows/vm-licenca-compilar.yml
+      - .github/workflows/vm-diag-base.yml
       - deploy/protheus/**
       - novo/apps/mobile/**
       - .github/workflows/android-apk.yml
