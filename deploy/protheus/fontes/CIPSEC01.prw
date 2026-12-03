@@ -439,7 +439,7 @@ Return c
 Static Function CipRow(aRow)
     Local c := ""
     Local n := 0
-    Local nM := 6
+    Local nM := 20
     If ValType(aRow) != "A"
         Return cValToChar(aRow)
     EndIf
@@ -447,7 +447,7 @@ Static Function CipRow(aRow)
         nM := Len(aRow)
     EndIf
     For n := 1 To nM
-        If ValType(aRow[n]) $ "CN L"
+        If ValType(aRow[n]) $ "CNLD"
             c += "|" + cValToChar(aRow[n])
         Else
             c += "|" + ValType(aRow[n])
