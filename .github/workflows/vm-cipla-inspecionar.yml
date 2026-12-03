@@ -1,0 +1,39 @@
+name: VM - CIPLA inspecionar API de seguranca (base)
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: compila PRMADMLIB (sonda so-leitura) e chama /prmadm inspecionar
+        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
+        run: |
+          sudo apt-get install -y -qq sshpass >/dev/null
+          tar -czf /tmp/adm-src.tgz -C deploy/protheus/fontes PRMADMLIB.prw
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP" 'sudo rm -f /tmp/adm.tgz' || true
+          sshpass -e scp -o StrictHostKeyChecking=accept-new /tmp/adm-src.tgz "$USER_VM@$VM_IP:/tmp/adm.tgz"
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
+          set +e
+          RPO=/opt/totvs/protheus12/protheus/apo/custom.rpo
+          echo "== para REST e garante saida"
+          systemctl stop totvsappserver-rest 2>/dev/null
+          for i in 1 2 3 4 5; do pgrep -f 'appserver_rest.ini' >/dev/null || break; sleep 2; done
+          pkill -f 'appserver_rest.ini' 2>/dev/null; sleep 2
+          cp -f $RPO $RPO.antes-cipla 2>/dev/null || true
+          echo "== compila PRMADMLIB.prw na base"
+          rm -rf /tmp/fa && mkdir -p /tmp/fa && tar -xzf /tmp/adm.tgz -C /tmp/fa
+          OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
+          echo "compile: $OUT"
+          echo "$OUT" | grep -q '"ok": true' || { echo "!! COMPILE FALHOU - restaurando RPO"; cp -f $RPO.antes-cipla $RPO 2>/dev/null; systemctl start totvsappserver-rest 2>/dev/null; exit 1; }
+          echo "== religa REST e espera 8095"
+          systemctl start totvsappserver-rest 2>/dev/null
+          for i in $(seq 1 40); do ss -tlnH | grep -q ':8095 ' && break; sleep 3; done; sleep 20
+          echo "rest ativo: $(systemctl is-active totvsappserver-rest) | 8089: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/)"
+          echo "== chama /rest/prmadm acao=inspecionar"
+          B=http://127.0.0.1:8095/rest/prmadm
+          RESP=$(curl -s -m 40 -X POST "$B" -H 'Content-Type: application/json' --data '{"acao":"inspecionar","chave":"PrimeHub@2026"}')
+          echo "--- resposta REST ---"
+          echo "$RESP" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("dados") or d.get("erro") or d)' 2>/dev/null || echo "$RESP"
+          R

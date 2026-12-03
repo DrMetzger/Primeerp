@@ -23,6 +23,7 @@ on:
       - .github/workflows/vm-licenca-watchdog.yml
       - .github/workflows/vm-licenca-compilar.yml
       - .github/workflows/vm-diag-base.yml
+      - .github/workflows/vm-cipla-inspecionar.yml
       - deploy/protheus/**
       - novo/apps/mobile/**
       - .github/workflows/android-apk.yml

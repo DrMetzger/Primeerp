@@ -38,6 +38,11 @@ User Function PRMADM(cAcao, oJson, oResp)
         oResp['erro'] := "Acao 'menu' ainda em implementacao - sera liberada apos validacao na base."
         Return .F.
 
+    Case cAcao == "inspecionar"
+        // SOMENTE LEITURA: descobre o model de grupo e o formato do acesso
+        // por rotina nesta versao, para desenvolver o importador sem chutar.
+        Return PRMADMInspect(oResp)
+
     Otherwise
         oResp['ok']   := .F.
         oResp['erro'] := "Acao desconhecida: " + cAcao
@@ -70,6 +75,122 @@ Static Function PRMADMUsr(oJson, oResp, cErro)
     EndIf
 
 Return lOk
+
+//-------------------------------------------------------------------
+// inspecionar (SO LEITURA): sonda a API de seguranca desta versao do
+// Protheus. Nao grava nada. Devolve, em texto, qual model de grupo
+// carrega, a estrutura dele (sub-models e campos), amostra de
+// GetAccessList(), AllGroups() e um grupo existente. Serve so para o
+// desenvolvimento do importador de privilegios da CIPLA.
+//-------------------------------------------------------------------
+Static Function PRMADMInspect(oResp)
+    Local aCand := {"FWGRPACCOUNTDATA", "FWGROUPACCOUNTDATA", "GRPACCOUNTDATA", "FWUSERACCOUNTDATA"}
+    Local aLin  := {}
+    Local cTxt  := ""
+    Local nI, nJ, oModel, oSub, oStru, aFlds, cId
+    Local aAcc, aGrp
+
+    AAdd(aLin, "build=" + cValToChar(GetSrvProfString("version", "")) + " ver=" + cValToChar(GetVersao(.F.)))
+
+    // 1) quais models de grupo/usuario carregam nesta versao
+    For nI := 1 To Len(aCand)
+        cId := aCand[nI]
+        Begin Sequence
+            oModel := FWLoadModel(cId)
+            If oModel == Nil
+                AAdd(aLin, "MODEL " + cId + " = NAO CARREGOU (nil)")
+            Else
+                AAdd(aLin, "MODEL " + cId + " = OK")
+                // enumera sub-models e campos
+                For nJ := 1 To 12
+                    Begin Sequence
+                        oSub := oModel:GetModel(nJ)
+                        If oSub != Nil
+                            AAdd(aLin, "  submodel[" + cValToChar(nJ) + "] id=" + cValToChar(oSub:GetId()))
+                            Begin Sequence
+                                oStru := oSub:GetStruct()
+                                aFlds := oStru:GetFields()
+                                AAdd(aLin, "    campos: " + ListaCampos(aFlds))
+                            Recover
+                                AAdd(aLin, "    (sem GetStruct)")
+                            End Sequence
+                        EndIf
+                    Recover
+                        // acabou a lista de sub-models
+                        nJ := 999
+                    End Sequence
+                Next nJ
+                oModel:Destroy()
+            EndIf
+        Recover
+            AAdd(aLin, "MODEL " + cId + " = ERRO ao carregar")
+        End Sequence
+    Next nI
+
+    // 2) GetAccessList() - itens de acesso do sistema
+    Begin Sequence
+        aAcc := GetAccessList()
+        AAdd(aLin, "GetAccessList len=" + cValToChar(Len(aAcc)))
+        For nI := 1 To Min(20, Len(aAcc))
+            AAdd(aLin, "  acc[" + cValToChar(nI) + "]=" + DumpElem(aAcc[nI]))
+        Next nI
+    Recover
+        AAdd(aLin, "GetAccessList = ERRO/inexistente")
+    End Sequence
+
+    // 3) AllGroups() - grupos ja cadastrados
+    Begin Sequence
+        aGrp := AllGroups()
+        AAdd(aLin, "AllGroups len=" + cValToChar(Len(aGrp)))
+        For nI := 1 To Min(5, Len(aGrp))
+            AAdd(aLin, "  grp[" + cValToChar(nI) + "]=" + DumpElem(aGrp[nI]))
+        Next nI
+    Recover
+        AAdd(aLin, "AllGroups = ERRO/inexistente")
+    End Sequence
+
+    // joga tudo pro console e pra resposta
+    For nI := 1 To Len(aLin)
+        ConOut("PRMADMINSPECT: " + aLin[nI])
+        cTxt += aLin[nI] + Chr(10)
+    Next nI
+
+    oResp['ok']    := .T.
+    oResp['erro']  := ""
+    oResp['dados'] := cTxt
+Return .T.
+
+Static Function ListaCampos(aFlds)
+    Local c := "", nI
+    For nI := 1 To Len(aFlds)
+        // aFlds[nI][1] costuma ser o id do campo
+        c += cValToChar(aFlds[nI][1])
+        If nI < Len(aFlds)
+            c += ","
+        EndIf
+        If nI >= 30
+            c += "..."
+            Exit
+        EndIf
+    Next nI
+Return c
+
+Static Function DumpElem(x)
+    Local c := "", nI
+    If ValType(x) == "A"
+        For nI := 1 To Len(x)
+            c += cValToChar(x[nI])
+            If nI < Len(x)
+                c += "|"
+            EndIf
+            If nI >= 10
+                Exit
+            EndIf
+        Next nI
+    Else
+        c := cValToChar(x)
+    EndIf
+Return c
 
 /*/{Protheus.doc} U_PRMNEWU
 Cria (ou atualiza, se ja existir) um usuario Protheus via FWUSERACCOUNTDATA,
