@@ -38,11 +38,6 @@ User Function PRMADM(cAcao, oJson, oResp)
         oResp['erro'] := "Acao 'menu' ainda em implementacao - sera liberada apos validacao na base."
         Return .F.
 
-    Case cAcao == "inspecionar"
-        // SOMENTE LEITURA: descobre o model de grupo e o formato do acesso
-        // por rotina nesta versao, para desenvolver o importador sem chutar.
-        Return PRMINSP(oResp)
-
     Otherwise
         oResp['ok']   := .F.
         oResp['erro'] := "Acao desconhecida: " + cAcao
@@ -75,77 +70,6 @@ Static Function PRMADMUsr(oJson, oResp, cErro)
     EndIf
 
 Return lOk
-
-//-------------------------------------------------------------------
-// inspecionar (SO LEITURA): sonda a API de seguranca desta versao do
-// Protheus. Nao grava nada. Devolve, em texto, qual model de grupo
-// carrega, a estrutura dele (sub-models e campos), amostra de
-// GetAccessList(), AllGroups() e um grupo existente. Serve so para o
-// desenvolvimento do importador de privilegios da CIPLA.
-//-------------------------------------------------------------------
-Static Function PRMINSP(oResp)
-    Local cTxt   := ""
-    Local aCand  := {"FWGRPACCOUNTDATA", "FWGROUPACCOUNTDATA", "GRPACCOUNTDATA", "FWUSERACCOUNTDATA"}
-    Local nI     := 0
-    Local cId    := ""
-    Local oModel := Nil
-    Local aAcc   := {}
-    Local aGrp   := {}
-    Local cMac   := ""
-
-    cTxt += "sonda de seguranca (so leitura)" + Chr(10)
-
-    // 1) quais models de grupo/usuario carregam nesta versao
-    For nI := 1 To Len(aCand)
-        cId := aCand[nI]
-        Begin Sequence
-            oModel := FWLoadModel(cId)
-            If oModel == Nil
-                cTxt += "MODEL " + cId + " = nil" + Chr(10)
-            Else
-                cTxt += "MODEL " + cId + " = OK" + Chr(10)
-                oModel:Destroy()
-            EndIf
-        Recover
-            cTxt += "MODEL " + cId + " = ERRO" + Chr(10)
-        End Sequence
-    Next nI
-
-    // 2) GetAccessList() (macro via variavel: resolve em runtime)
-    Begin Sequence
-        cMac := "GetAccessList()"
-        aAcc := &cMac
-        cTxt += "GetAccessList len=" + cValToChar(Len(aAcc)) + Chr(10)
-        For nI := 1 To Len(aAcc)
-            If nI > 15
-                Exit
-            EndIf
-            cTxt += "  acc " + cValToChar(nI) + ": " + cValToChar(aAcc[nI][2]) + Chr(10)
-        Next nI
-    Recover
-        cTxt += "GetAccessList = ERRO/inexistente" + Chr(10)
-    End Sequence
-
-    // 3) AllGroups() (macro via variavel)
-    Begin Sequence
-        cMac := "AllGroups()"
-        aGrp := &cMac
-        cTxt += "AllGroups len=" + cValToChar(Len(aGrp)) + Chr(10)
-        For nI := 1 To Len(aGrp)
-            If nI > 5
-                Exit
-            EndIf
-            cTxt += "  grp " + cValToChar(nI) + ": " + cValToChar(aGrp[nI]) + Chr(10)
-        Next nI
-    Recover
-        cTxt += "AllGroups = ERRO/inexistente" + Chr(10)
-    End Sequence
-
-    ConOut("PRMADMINSPECT: " + cTxt)
-    oResp['ok']    := .T.
-    oResp['erro']  := ""
-    oResp['dados'] := cTxt
-Return .T.
 
 /*/{Protheus.doc} U_PRMNEWU
 Cria (ou atualiza, se ja existir) um usuario Protheus via FWUSERACCOUNTDATA,
