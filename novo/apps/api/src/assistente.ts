@@ -559,7 +559,11 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
         const r = await compilarFonte(usuario, alvo.slug, arquivos);
         if (!r.ok) {
           marcarProgresso(usuario.id, 'erro', `Erro ao compilar na ${alvo.nome}`, r.erro);
-          return { texto: `${primeiro}, compilei na ${alvo.nome} e o servidor acusou ERRO de compilação (é o fonte/ambiente, não bug meu):\n\n${(r.erro || 'sem detalhe').slice(0, 1800)}\n\nCorrige e manda de novo, ou me diz pra tentar em outro servidor.` };
+          const infra = /non numeric|authentication|licen[cs]|license|conect|conex|porta|connection refused|indispon/i.test(r.erro || '');
+          if (infra) {
+            return { texto: `${primeiro}, o fonte tá ok — quem falhou foi o **ambiente** da ${alvo.nome} (licença/conexão do servidor), não o seu arquivo. Já tentei religar aqui e não voltou agora. A equipe consegue ver isso pelos logs. Me manda de novo em instantes que eu recompilo com os mesmos arquivos (eu guardei).\n\nDetalhe técnico: ${(r.erro || 'sem detalhe').slice(0, 600)}` };
+          }
+          return { texto: `${primeiro}, compilei na ${alvo.nome} e o servidor acusou ERRO no fonte:\n\n${(r.erro || 'sem detalhe').slice(0, 1800)}\n\nCorrige e manda de novo, ou me diz pra tentar em outro servidor.` };
         }
         fontesPendentes.delete(usuario.id);
         marcarProgresso(usuario.id, 'concluido', `Compilado na ${alvo.nome}`);

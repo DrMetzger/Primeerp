@@ -68,6 +68,29 @@ def religar_rest():
     sh("systemctl", "start", "totvsappserver-rest", timeout=30)
 
 
+def garantir_infra_base(slug):
+    """Antes de compilar NA BASE, garante que o License Server (porta 5555) e o
+    AppServer principal (8089/1234) estejam de pe. Sem licenca o TDS recebe
+    "Authentication error: ... non numeric value" porque FWUSERACCOUNT:POLICEACTIVE
+    aborta a autenticacao por falta de licenca. So mexe na base, nunca em cliente."""
+    if slug != "base":
+        return
+    if 5555 not in portas_abertas():
+        sh("systemctl", "start", "licenseVirtual", timeout=30)
+        for _ in range(20):
+            if 5555 in portas_abertas():
+                break
+            time.sleep(2)
+    p = portas_abertas()
+    if 8089 not in p and 1234 not in p:
+        sh("systemctl", "start", "totvsappserver", timeout=30)
+        for _ in range(30):
+            p = portas_abertas()
+            if 8089 in p or 1234 in p:
+                break
+            time.sleep(2)
+
+
 def portas_abertas():
     _, out, _ = sh("ss", "-tlnH")
     return {int(m.group(1)) for m in re.finditer(r":(\d+)\s", out + " ")}
@@ -269,12 +292,23 @@ class Agente(BaseHTTPRequestHandler):
                         continue
                     with open(os.path.join(d, nome), "wb") as fp:
                         fp.write(base64.b64decode(str(a.get("conteudo_base64", ""))))
+                # Garante licenca (5555) e principal de pe: sem isso o TDS devolve
+                # "non numeric value" (POLICEACTIVE aborta por falta de licenca).
+                garantir_infra_base(slug)
                 # Libera o lock do custom.rpo da base antes de compilar (e religa no finally).
                 parou_rest = parar_rest_para_compilar(slug)
-                _, out, _ = sh("systemd-run", "--scope", "--quiet", "-p", "MemoryMax=2G",
-                               "/usr/local/bin/primehub-tdscli", "compilar", slug, d, timeout=260)
-                linha = next((l for l in out.splitlines() if l.strip().startswith("{")), "")
-                res = json.loads(linha) if linha else {"ok": False, "erro": "sem resposta do compilador"}
+
+                def _compilar():
+                    _, o, _ = sh("systemd-run", "--scope", "--quiet", "-p", "MemoryMax=2G",
+                                 "/usr/local/bin/primehub-tdscli", "compilar", slug, d, timeout=260)
+                    ln = next((l for l in o.splitlines() if l.strip().startswith("{")), "")
+                    return json.loads(ln) if ln else {"ok": False, "erro": "sem resposta do compilador"}
+
+                res = _compilar()
+                # Erro de licenca/auth: sobe a infra e tenta mais UMA vez.
+                if not res.get("ok") and re.search(r"non numeric|authentication|licen[cs]|conect", str(res.get("erro", "")), re.I):
+                    garantir_infra_base(slug)
+                    res = _compilar()
                 if res.get("ok") and res.get("patch") and os.path.exists(res["patch"]):
                     with open(res["patch"], "rb") as fp:
                         res["patch_base64"] = base64.b64encode(fp.read()).decode()
