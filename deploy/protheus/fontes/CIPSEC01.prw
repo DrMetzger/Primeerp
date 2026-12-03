@@ -324,7 +324,7 @@ Static Function CipGrup(aDados, lConfirma)
                 Exit
             EndIf
         Next nI
-        cTxt += "Para gravar de verdade: U_CIPSEC01(\"GRUPOS\", <csv>, .T.)"
+        cTxt += "Para gravar de verdade: U_CIPSEC01('GRUPOS', <csv>, .T.)"
         Return cTxt
     EndIf
 
@@ -401,7 +401,7 @@ Static Function CipAcess(aDados, lConfirma)
 
     cTxt := "Acessos a aplicar: " + cValToChar(nTot) + " (grupo x rotina)." + CRLF
     cTxt += "A gravacao do acesso por rotina depende da estrutura confirmada" + CRLF
-    cTxt += "pelo DIAG nesta versao. Rode U_CIPSEC01(\"DIAG\") e envie o" + CRLF
+    cTxt += "pelo DIAG nesta versao. Rode U_CIPSEC01('DIAG') e envie o" + CRLF
     cTxt += "resultado para a equipe liberar esta etapa com seguranca." + CRLF
     cTxt += "(lConfirma=" + cValToChar(lConfirma) + ")"
 Return cTxt
