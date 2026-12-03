@@ -11,7 +11,7 @@ jobs:
         env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
         run: |
           sudo apt-get install -y -qq sshpass >/dev/null
-          tar -czf /tmp/diag-src.tgz -C deploy/protheus/fontes PRMADMLIB.prw CIPSEC01.prw
+          tar -czf /tmp/diag-src.tgz -C deploy/protheus/fontes PRMRSS.prw CIPSEC01.prw
           sshpass -e scp -o StrictHostKeyChecking=accept-new /tmp/diag-src.tgz "$USER_VM@$VM_IP:/tmp/diag.tgz"
           sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
           set +e
@@ -44,7 +44,7 @@ jobs:
             echo "[c1]"
             echo "action=compile"
             echo "includes=$AINC"
-            echo "program=/tmp/fa/PRMADMLIB.prw"
+            echo "program=/tmp/fa/PRMRSS.prw"
             echo "recompile=T"
             echo ""
             echo "[c2]"
@@ -61,8 +61,8 @@ jobs:
           echo "== garante REST e espera 8095"
           systemctl start totvsappserver-rest 2>/dev/null
           for i in $(seq 1 40); do ss -tlnH | grep -q ':8095 ' && break; sleep 3; done; sleep 15
-          echo "== chama /rest/prmadm acao=cipdiag"
-          RESP=$(curl -s -m 60 -X POST http://127.0.0.1:8095/rest/prmadm -H 'Content-Type: application/json' --data '{"acao":"cipdiag","chave":"PrimeHub@2026"}')
+          echo "== chama /rest/prmrss acao=cipdiag (endpoint publico)"
+          RESP=$(curl -s -m 60 -X POST http://127.0.0.1:8095/rest/prmrss -H 'Content-Type: application/json' --data '{"acao":"cipdiag","chave":"PrimeHub@2026"}')
           echo "--- resposta REST (dados do DIAG) ---"
           echo "$RESP" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("dados") or d.get("erro") or d)' 2>/dev/null || echo "$RESP"
           R
