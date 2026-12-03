@@ -325,35 +325,33 @@ Return cTxt
 //-------------------------------------------------------------------
 Static Function CipMdlDmp(oMdl)
     Local cT    := ""
-    Local aSub  := {"DATAGROUP", "GROUPMASTER", "GRPMASTER", "MASTER", "FORMGROUP", ;
-                    "DATAGRP", "GRPACCOUNT", "ACCESSDETAIL", "DATAACCESS", "ROUTINES", ;
-                    "GRIDROTINAS", "DETAIL", "GRPDET"}
+    Local aSub  := {}
+    Local aIds  := Nil
     Local nI    := 0
     Local oSub  := Nil
     Local aF    := Nil
 
+    // Lista TODOS os sub-models de verdade (revela o grid de acesso).
     Begin Sequence
-        oMdl:Activate()
-        cT += "  (activate ok)" + CRLF
+        aIds := oMdl:GetModelsId()
     Recover
-        cT += "  (activate falhou - segue mesmo assim)" + CRLF
+        aIds := Nil
     End Sequence
-
-    // estrutura da raiz
-    aF := Nil
-    Begin Sequence
-        aF := oMdl:GetModel():GetStruct():GetFields()
-    Recover
-        aF := Nil
-    End Sequence
-    If ValType(aF) == "A"
-        cT += "  ROOT struct: " + cValToChar(Len(aF)) + " campos" + CRLF
-        cT += CipFlds(aF)
+    If ValType(aIds) == "A"
+        cT += "  GetModelsId -> " + cValToChar(Len(aIds)) + " sub-models:" + CRLF
+        For nI := 1 To Len(aIds)
+            If ValType(aIds[nI]) == "A"
+                AAdd(aSub, cValToChar(aIds[nI][1]))
+            Else
+                AAdd(aSub, cValToChar(aIds[nI]))
+            EndIf
+        Next nI
     Else
-        cT += "  ROOT struct: nao introspectavel por GetModel():GetStruct()" + CRLF
+        cT += "  GetModelsId nao disponivel - usando lista conhecida" + CRLF
+        aSub := {"DATAGROUP"}
     EndIf
 
-    // tenta cada id de sub-model conhecido
+    // dump dos campos de cada sub-model
     For nI := 1 To Len(aSub)
         oSub := Nil
         Begin Sequence
@@ -362,9 +360,10 @@ Static Function CipMdlDmp(oMdl)
             oSub := Nil
         End Sequence
         If oSub == Nil
+            cT += "  submodel [" + aSub[nI] + "]: (nao resolve GetModel)" + CRLF
             Loop
         EndIf
-        cT += "  submodel [" + aSub[nI] + "]: EXISTE" + CRLF
+        cT += "  submodel [" + aSub[nI] + "] tipo=" + CipTpMdl(oSub) + CRLF
         aF := Nil
         Begin Sequence
             aF := oSub:GetStruct():GetFields()
@@ -378,12 +377,25 @@ Static Function CipMdlDmp(oMdl)
             cT += "    (sem GetStruct:GetFields)" + CRLF
         EndIf
     Next nI
-
-    Begin Sequence
-        oMdl:DeActivate()
-    Recover
-    End Sequence
 Return cT
+
+//-------------------------------------------------------------------
+// Descobre se um sub-model e form (header) ou grid (detalhe/linhas).
+//-------------------------------------------------------------------
+Static Function CipTpMdl(oSub)
+    Local cTp := "?"
+    Begin Sequence
+        If oSub:ClassName() == "FWFORMGRID"
+            cTp := "GRID(linhas)"
+        ElseIf oSub:ClassName() == "FWFORMFIELD"
+            cTp := "FORM(header)"
+        Else
+            cTp := oSub:ClassName()
+        EndIf
+    Recover
+        cTp := "?"
+    End Sequence
+Return cTp
 
 //-------------------------------------------------------------------
 // Imprime as primeiras linhas de uma lista de campos de struct MVC.
