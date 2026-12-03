@@ -7,7 +7,7 @@ jobs:
     runs-on: [self-hosted, vm]
     steps:
       - uses: actions/checkout@v4
-      - name: compila PRMADMLIB + CIPSEC01 e chama /prmadm acao=cipdiag
+      - name: compila (advpls, sem restart duro) PRMADMLIB+CIPSEC01 e chama cipdiag
         env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
         run: |
           sudo apt-get install -y -qq sshpass >/dev/null
@@ -15,27 +15,49 @@ jobs:
           sshpass -e scp -o StrictHostKeyChecking=accept-new /tmp/diag-src.tgz "$USER_VM@$VM_IP:/tmp/diag.tgz"
           sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
           set +e
-          CON=/opt/totvs/protheus12/protheus/bin/appserver/console.log
+          CLI=/opt/totvs/tdscli; BIN=$CLI/bin/linux/advpls; S=$CLI/cipdiag
+          rm -rf "$S" && mkdir -p "$S"
           rm -rf /tmp/fa && mkdir -p /tmp/fa && tar -xzf /tmp/diag.tgz -C /tmp/fa
-          echo "== funcoes nos fontes (prova nome <=10):"
-          grep -nE '^(User|Static) Function' /tmp/fa/CIPSEC01.prw | head -40
-          echo "== garante licenca + principal"
+          echo "== garante licenca e principal; libera rpo (para REST)"
           /usr/local/bin/primehub-tdscli validar base >/dev/null 2>&1
-          echo "== restart limpo"
-          systemctl stop totvsappserver totvsappserver-rest 2>/dev/null
-          pkill -9 -f appsrvlinux 2>/dev/null; sleep 5
-          systemctl start totvsappserver
-          for i in $(seq 1 50); do ss -tlnH | grep -q ':8089 ' && break; sleep 3; done; sleep 25
-          echo "principal 8089: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/)"
-          MK=$(wc -l < "$CON" 2>/dev/null || echo 1)
-          echo "== compila os dois fontes (REST parado, rpo livre)"
-          OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
-          echo "compile: $OUT"
-          if ! echo "$OUT" | grep -q '"ok": true'; then
-            echo "!! FALHOU - console verbatim:"
-            tail -n +$MK "$CON" 2>/dev/null | grep -aiE 'Compiling|error|erro|invalid|C[0-9]{4}|warning' | grep -aviE 'psw=|senha' | head -30
-            exit 1
-          fi
+          systemctl stop totvsappserver-rest 2>/dev/null
+          for i in 1 2 3 4 5; do pgrep -f 'appserver_rest.ini' >/dev/null || break; sleep 2; done
+          pkill -f 'appserver_rest.ini' 2>/dev/null; sleep 2
+          ALVO=$(docker exec primehub-api node /app/index.mjs --alvo-compilacao base 2>/dev/null)
+          eval "$(printf '%s' "$ALVO" | python3 -c 'import sys,json;a=json.load(sys.stdin);print("AHOST=%r;APORT=%d;AENV=%r;AUSER=%r;ABUILD=%r;ASEC=%d;AINC=%r"%(a["host"],a["porta"],a["ambiente"],a["usuario"],a.get("build") or "AUTO",1 if a.get("secure") else 0,a.get("includes") or ""))')"
+          [ -n "$AINC" ] || AINC=/opt/totvs/protheus12/protheus/include
+          ASENHA=$(printf '%s' "$ALVO" | python3 -c 'import sys,json;sys.stdout.write(json.load(sys.stdin)["senha"])')
+          {
+            echo "logToFile=$S/exec.log"
+            echo "showConsoleOutput=True"
+            echo ""
+            echo "[auth]"
+            echo "action=authentication"
+            echo "server=$AHOST"
+            echo "port=$APORT"
+            echo "secure=$ASEC"
+            echo "build=$ABUILD"
+            echo "environment=$AENV"
+            echo "user=$AUSER"
+            echo "psw=$ASENHA"
+            echo ""
+            echo "[c1]"
+            echo "action=compile"
+            echo "includes=$AINC"
+            echo "program=/tmp/fa/PRMADMLIB.prw"
+            echo "recompile=T"
+            echo ""
+            echo "[c2]"
+            echo "action=compile"
+            echo "includes=$AINC"
+            echo "program=/tmp/fa/CIPSEC01.prw"
+            echo "recompile=T"
+          } > "$S/exec.ini"
+          unset ASENHA
+          ( cd "$S" && timeout --kill-after=15 240 $BIN --verbose 4 --log-all-to-stderr --log-file "$S/cli.log" cli "$S/exec.ini" > "$S/saida.txt" 2>"$S/stderr.txt" < /dev/null )
+          shred -u "$S/exec.ini" 2>/dev/null || rm -f "$S/exec.ini"
+          echo "== erros de compilacao (se houver):"
+          grep -aiE 'C[0-9]{4}|has errors|invalid|unexpected|not declared|redefin|unbalanced' "$S/saida.txt" "$S/stderr.txt" "$S/cli.log" 2>/dev/null | grep -aviE 'psw=|senha|ciphertext' | sort -u | head -20
           echo "== garante REST e espera 8095"
           systemctl start totvsappserver-rest 2>/dev/null
           for i in $(seq 1 40); do ss -tlnH | grep -q ':8095 ' && break; sleep 3; done; sleep 15
