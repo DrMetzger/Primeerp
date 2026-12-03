@@ -108,6 +108,25 @@ User Function CIPDIAG()
 Return cTxt
 
 //-------------------------------------------------------------------
+// Teste controlado (headless): cria UM grupo de teste e reporta.
+// Usado so para provar a gravacao do grupo na base de laboratorio.
+//-------------------------------------------------------------------
+User Function CIPGT()
+    Local cErr := ""
+    Local cTxt := ""
+    Local lOk  := .F.
+    Local bBlk := ErrorBlock({|e| Break(e)})
+    Begin Sequence
+        lOk := CipNewG("FWGROUPACCOUNTDATA", "ZZCIP9001", "TESTE CIPSEC - PODE REMOVER", @cErr)
+    Recover
+        lOk := .F. ; cErr := "excecao no teste"
+    End Sequence
+    ErrorBlock(bBlk)
+    cTxt := "CipNewG ZZCIP9001 -> " + Iif(lOk, "CRIADO OK", "FALHOU: " + cErr)
+    ConOut("CIPSEC01-CIPGT: " + cTxt)
+Return cTxt
+
+//-------------------------------------------------------------------
 // Menu simples de modo (interativo).
 //-------------------------------------------------------------------
 Static Function CipMenu()
@@ -486,6 +505,8 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
     Local oMdl := Nil
     Local lRet := .F.
     Local aErro
+    Local oErr
+    Local bBlk
     // Ambiente transacional que o contexto headless pode nao ter.
     Private __TTSINUSE := 0
     Private __TTSKEEP  := .F.
@@ -496,12 +517,15 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
     Default cErr := ""
     cErr := ""
 
+    bBlk := ErrorBlock({|e| Break(e)})  // captura erro de runtime no Begin Sequence
     Begin Sequence
         oMdl := FWLoadModel(cGrpMdl)
         oMdl:SetOperation(3)   // 3 = inclusao
         oMdl:Activate()
-        oMdl:SetValue("DATAGROUP", "GRP_COD", cCod)
-        oMdl:SetValue("DATAGROUP", "GRP_DESC", cDesc)
+        // Estrutura REAL descoberta no DIAG: model FWGROUPACCOUNTDATA,
+        // submodel DATAGROUP, codigo=GR__CODIGO (C28), nome=GR__NOME (C30).
+        oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
+        oMdl:SetValue("DATAGROUP", "GR__NOME", cDesc)
         If oMdl:VldData()
             oMdl:CommitData()
             lRet := .T.
@@ -513,12 +537,17 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
                 cErr := "VldData falhou"
             EndIf
         EndIf
-        oMdl:DeActivate()
-        oMdl:Destroy()
-    Recover
-        cErr := "excecao ao gravar grupo (ver DIAG do model/campos)"
+        Begin Sequence ; oMdl:DeActivate() ; Recover ; End Sequence
+        Begin Sequence ; oMdl:Destroy()    ; Recover ; End Sequence
+    Recover Using oErr
         lRet := .F.
+        If ValType(oErr) == "O"
+            cErr := "excecao: " + cValToChar(oErr:Description)
+        Else
+            cErr := "excecao ao gravar grupo"
+        EndIf
     End Sequence
+    ErrorBlock(bBlk)
 Return lRet
 
 //-------------------------------------------------------------------

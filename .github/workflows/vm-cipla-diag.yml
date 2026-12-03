@@ -1,5 +1,11 @@
 name: VM - CIPLA DIAG profundo da API de seguranca (base)
-on: { workflow_dispatch: {} }
+on:
+  workflow_dispatch:
+    inputs:
+      acao:
+        description: "acao no prmrss: cipdiag (leitura) ou cipgtest (cria grupo teste)"
+        required: true
+        default: "cipdiag"
 permissions: { contents: read }
 concurrency: { group: vm-protheus, cancel-in-progress: false }
 jobs:
@@ -8,12 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: compila (advpls, sem restart duro) PRMADMLIB+CIPSEC01 e chama cipdiag
-        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}" }
+        env: { VM_IP: "${{ secrets.VM_IP }}", USER_VM: "${{ secrets.USER_VM }}", SSHPASS: "${{ secrets.PSW_VM }}", ACAO: "${{ github.event.inputs.acao }}" }
         run: |
           sudo apt-get install -y -qq sshpass >/dev/null
+          A=$(printf '%s' "${ACAO:-cipdiag}" | tr -cd 'a-z')
           tar -czf /tmp/diag-src.tgz -C deploy/protheus/fontes PRMRSS.prw CIPSEC01.prw
           sshpass -e scp -o StrictHostKeyChecking=accept-new /tmp/diag-src.tgz "$USER_VM@$VM_IP:/tmp/diag.tgz"
-          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" 'sudo bash -s' <<'R'
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 "$USER_VM@$VM_IP" "sudo ACAO='$A' bash -s" <<'R'
           set +e
           CLI=/opt/totvs/tdscli; BIN=$CLI/bin/linux/advpls; S=$CLI/cipdiag
           rm -rf "$S" && mkdir -p "$S"
@@ -61,8 +68,9 @@ jobs:
           echo "== garante REST e espera 8095"
           systemctl start totvsappserver-rest 2>/dev/null
           for i in $(seq 1 40); do ss -tlnH | grep -q ':8095 ' && break; sleep 3; done; sleep 15
-          echo "== chama /rest/prmrss acao=cipdiag (endpoint publico)"
-          RESP=$(curl -s -m 60 -X POST http://127.0.0.1:8095/rest/prmrss -H 'Content-Type: application/json' --data '{"acao":"cipdiag","chave":"PrimeHub@2026"}')
+          ACAO="${ACAO:-cipdiag}"
+          echo "== chama /rest/prmrss acao=$ACAO (endpoint publico)"
+          RESP=$(curl -s -m 60 -X POST http://127.0.0.1:8095/rest/prmrss -H 'Content-Type: application/json' --data "{\"acao\":\"$ACAO\",\"chave\":\"PrimeHub@2026\"}")
           echo "--- resposta REST (dados do DIAG) ---"
           echo "$RESP" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("dados") or d.get("erro") or d)' 2>/dev/null || echo "$RESP"
           R

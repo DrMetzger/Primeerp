@@ -64,6 +64,14 @@ WSMETHOD POST WSSERVICE PRMRSS
         Return .T.
     EndIf
 
+    // Teste controlado de criacao de grupo (lab), protegido pela chave.
+    If cAcao == "cipgtest"
+        oResp['ok']    := .T.
+        oResp['dados'] := U_CIPGT()
+        ::SetResponse(oResp:ToJson())
+        Return .T.
+    EndIf
+
     If Empty(cLogin)
         oResp['ok']   := .F.
         oResp['erro'] := "Login nao informado"
