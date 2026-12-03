@@ -108,25 +108,6 @@ User Function CIPDIAG()
 Return cTxt
 
 //-------------------------------------------------------------------
-// Teste controlado (headless): cria UM grupo de teste e reporta.
-// Usado so para provar a gravacao do grupo na base de laboratorio.
-//-------------------------------------------------------------------
-User Function CIPGT()
-    Local cErr := ""
-    Local cTxt := ""
-    Local lOk  := .F.
-    Local bBlk := ErrorBlock({|e| Break(e)})
-    Begin Sequence
-        lOk := CipNewG("FWGROUPACCOUNTDATA", "ZZCIP9001", "TESTE CIPSEC - PODE REMOVER", @cErr)
-    Recover
-        lOk := .F. ; cErr := "excecao no teste"
-    End Sequence
-    ErrorBlock(bBlk)
-    cTxt := "CipNewG ZZCIP9001 -> " + Iif(lOk, "CRIADO OK", "FALHOU: " + cErr)
-    ConOut("CIPSEC01-CIPGT: " + cTxt)
-Return cTxt
-
-//-------------------------------------------------------------------
 // Menu simples de modo (interativo).
 //-------------------------------------------------------------------
 Static Function CipMenu()
@@ -507,10 +488,6 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
     Local aErro
     Local oErr
     Local bBlk
-    Local nK := 0
-    Local lS1 := .F.
-    Local lS2 := .F.
-    Local xChk
     // Ambiente transacional que o contexto headless pode nao ter.
     Private __TTSINUSE := 0
     Private __TTSKEEP  := .F.
@@ -526,27 +503,20 @@ Static Function CipNewG(cGrpMdl, cCod, cDesc, cErr)
         oMdl := FWLoadModel(cGrpMdl)
         oMdl:SetOperation(3)   // 3 = inclusao
         oMdl:Activate()
-        // Estrutura REAL descoberta no DIAG: model FWGROUPACCOUNTDATA,
-        // submodel DATAGROUP, codigo=GR__CODIGO (C28), nome=GR__NOME (C30).
-        xChk := oMdl:SetValue("DATAGROUP", "GR__ID", Left(cCod, 6))  // tenta a chave 6 chars
-        lS1  := oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
-        If !lS1
-            aErro := oMdl:GetErrorMessage()
-            If ValType(aErro) == "A" .And. Len(aErro) >= 6
-                cErr := "SetValue GR__CODIGO rejeitou[GR__ID set=" + cValToChar(xChk) + "]: [" + cValToChar(aErro[5]) + "] " + cValToChar(aErro[6])
-            EndIf
-        EndIf
-        lS2 := oMdl:SetValue("DATAGROUP", "GR__NOME", cDesc)
-        xChk := oMdl:GetValue("DATAGROUP", "GR__CODIGO")
+        // Estrutura REAL (DIAG): model FWGROUPACCOUNTDATA, submodel DATAGROUP,
+        // codigo=GR__CODIGO (C28), descricao=GR__NOME (C30). O GR__CODIGO tem
+        // validacao propria (FWVLDVAZIO) que exige o ambiente interativo do
+        // Configurador - por isso rode via SmartClient, nao headless.
+        oMdl:SetValue("DATAGROUP", "GR__CODIGO", cCod)
+        oMdl:SetValue("DATAGROUP", "GR__NOME", cDesc)
         If oMdl:VldData()
             oMdl:CommitData()
             lRet := .T.
         Else
             aErro := oMdl:GetErrorMessage()
-            cErr += " | set1=" + cValToChar(lS1) + " set2=" + cValToChar(lS2) + ;
-                    " lidoGR__CODIGO=[" + AllTrim(cValToChar(xChk)) + "] VldData=F"
+            cErr := "VldData falhou"
             If ValType(aErro) == "A" .And. Len(aErro) >= 6
-                cErr += " msg6=" + cValToChar(aErro[6])
+                cErr := cValToChar(aErro[6])
             EndIf
         EndIf
         Begin Sequence ; oMdl:DeActivate() ; Recover ; End Sequence
@@ -579,10 +549,12 @@ Static Function CipAcess(aDados, lConfirma)
     Next nI
 
     cTxt := "Acessos a aplicar: " + cValToChar(nTot) + " (grupo x rotina)." + CRLF
-    cTxt += "A gravacao do acesso por rotina depende da estrutura confirmada" + CRLF
-    cTxt += "pelo DIAG nesta versao. Rode U_CIPSEC01('DIAG') e envie o" + CRLF
-    cTxt += "resultado para a equipe liberar esta etapa com seguranca." + CRLF
-    cTxt += "(lConfirma=" + cValToChar(lConfirma) + ")"
+    cTxt += "NAO ha API TOTVS suportada para GRAVAR o acesso de grupo a rotina:" + CRLF
+    cTxt += "o acesso e string posicional no arquivo de senhas, amarrado ao menu" + CRLF
+    cTxt += "(so leitura via FWGrpAcess/FWGrpMenu/GetAccessList). Gravar na marra" + CRLF
+    cTxt += "burla as regras de seguranca do Protheus - NAO sera feito as cegas." + CRLF
+    cTxt += "Caminho seguro: usar Exportar/Importar acessos do Configurador" + CRLF
+    cTxt += "(SIGACFG), que preserva as validacoes. (lConfirma=" + cValToChar(lConfirma) + ")"
 Return cTxt
 
 //-------------------------------------------------------------------

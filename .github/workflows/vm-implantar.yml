@@ -25,7 +25,6 @@ on:
       - .github/workflows/vm-diag-base.yml
       - .github/workflows/vm-cipla-inspecionar.yml
       - .github/workflows/vm-cipla-lint.yml
-      - .github/workflows/vm-cipla-diag.yml
       - deploy/protheus/**
       - novo/apps/mobile/**
       - .github/workflows/android-apk.yml

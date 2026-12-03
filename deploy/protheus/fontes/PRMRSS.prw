@@ -30,7 +30,6 @@ WSMETHOD POST WSSERVICE PRMRSS
     Local cLogin  := ""
     Local cSenha  := ""
     Local cChave  := ""
-    Local cAcao   := ""
     Local lOk     := .F.
 
     ::SetContentType("application/json")
@@ -46,7 +45,6 @@ WSMETHOD POST WSSERVICE PRMRSS
     cLogin := AllTrim(cValToChar(oJson:GetJsonObject('login')))
     cSenha := cValToChar(oJson:GetJsonObject('senha'))
     cChave := AllTrim(cValToChar(oJson:GetJsonObject('chave')))
-    cAcao  := AllTrim(Lower(cValToChar(oJson:GetJsonObject('acao'))))
 
     If cChave != PR_CHAVE_RESET
         ::SetStatus(401)
@@ -54,22 +52,6 @@ WSMETHOD POST WSSERVICE PRMRSS
         oResp['erro'] := "Chave de autorizacao invalida"
         ::SetResponse(oResp:ToJson())
         Return .F.
-    EndIf
-
-    // Diagnostico SO LEITURA da API de seguranca (CIPSEC01), protegido pela chave.
-    If cAcao == "cipdiag"
-        oResp['ok']    := .T.
-        oResp['dados'] := U_CIPDIAG()
-        ::SetResponse(oResp:ToJson())
-        Return .T.
-    EndIf
-
-    // Teste controlado de criacao de grupo (lab), protegido pela chave.
-    If cAcao == "cipgtest"
-        oResp['ok']    := .T.
-        oResp['dados'] := U_CIPGT()
-        ::SetResponse(oResp:ToJson())
-        Return .T.
     EndIf
 
     If Empty(cLogin)
