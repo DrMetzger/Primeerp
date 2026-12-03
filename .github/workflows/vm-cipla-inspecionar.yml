@@ -19,6 +19,10 @@ jobs:
           rm -rf /tmp/fa && mkdir -p /tmp/fa && tar -xzf /tmp/adm.tgz -C /tmp/fa
           echo "== funcoes no arquivo a compilar (prova do nome <=10):"
           grep -nE '^(User|Static) Function' /tmp/fa/PRMADMLIB.prw
+          echo "== para REST p/ liberar o lock do custom.rpo"
+          systemctl stop totvsappserver-rest 2>/dev/null
+          for i in 1 2 3 4 5; do pgrep -f 'appserver_rest.ini' >/dev/null || break; sleep 2; done
+          pkill -f 'appserver_rest.ini' 2>/dev/null; sleep 2
           MK=$(wc -l < "$CON" 2>/dev/null || echo 1)
           echo "== compila via primehub-tdscli (cuida de licenca + rpo)"
           OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar base /tmp/fa 2>/dev/null | tail -1)
