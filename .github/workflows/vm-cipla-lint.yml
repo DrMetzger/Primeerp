@@ -34,32 +34,32 @@ jobs:
           eval "$(printf '%s' "$ALVO" | python3 -c 'import sys,json;a=json.load(sys.stdin);print("AHOST=%r;APORT=%d;AENV=%r;AUSER=%r;ABUILD=%r;ASEC=%d;AINC=%r"%(a["host"],a["porta"],a["ambiente"],a["usuario"],a.get("build") or "AUTO",1 if a.get("secure") else 0,a.get("includes") or ""))')"
           [ -n "$AINC" ] || AINC=/opt/totvs/protheus12/protheus/include
           ASENHA=$(printf '%s' "$ALVO" | python3 -c 'import sys,json;sys.stdout.write(json.load(sys.stdin)["senha"])')
-          cat > "$S/exec.ini" <<INI
-logToFile=$S/exec.log
-showConsoleOutput=True
-
-[auth]
-action=authentication
-server=$AHOST
-port=$APORT
-secure=$ASEC
-build=$ABUILD
-environment=$AENV
-user=$AUSER
-psw=$ASENHA
-
-[compila]
-action=compile
-includes=$AINC
-program=/tmp/lint/$A
-recompile=T
-
-[patch]
-action=patchGen
-fileResource=$A
-patchType=PTM
-saveLocal=$S/patch/
-INI
+          {
+            echo "logToFile=$S/exec.log"
+            echo "showConsoleOutput=True"
+            echo ""
+            echo "[auth]"
+            echo "action=authentication"
+            echo "server=$AHOST"
+            echo "port=$APORT"
+            echo "secure=$ASEC"
+            echo "build=$ABUILD"
+            echo "environment=$AENV"
+            echo "user=$AUSER"
+            echo "psw=$ASENHA"
+            echo ""
+            echo "[compila]"
+            echo "action=compile"
+            echo "includes=$AINC"
+            echo "program=/tmp/lint/$A"
+            echo "recompile=T"
+            echo ""
+            echo "[patch]"
+            echo "action=patchGen"
+            echo "fileResource=$A"
+            echo "patchType=PTM"
+            echo "saveLocal=$S/patch/"
+          } > "$S/exec.ini"
           unset ASENHA
           ( cd "$S" && timeout --kill-after=15 180 $BIN --verbose 4 --log-all-to-stderr --log-file "$S/cli.log" cli "$S/exec.ini" > "$S/saida.txt" 2>"$S/stderr.txt" < /dev/null )
           shred -u "$S/exec.ini" 2>/dev/null || rm -f "$S/exec.ini"
