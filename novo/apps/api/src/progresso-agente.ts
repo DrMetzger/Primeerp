@@ -6,7 +6,7 @@
  * some num restart, o que é ok para feedback de UI.
  */
 
-export type FaseAgente = 'gerando' | 'convertendo' | 'compilando' | 'resetando' | 'concluido' | 'erro';
+export type FaseAgente = 'gerando' | 'analisando' | 'convertendo' | 'compilando' | 'validando' | 'resetando' | 'concluido' | 'erro';
 
 export interface ProgressoAgente {
   fase: FaseAgente;

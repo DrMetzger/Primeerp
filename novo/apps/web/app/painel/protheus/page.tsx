@@ -312,6 +312,8 @@ function CofreCompilacao() {
                 </button>
                 {abertoAqui && (
                   <div className="grid gap-3 border-t border-borda p-4 sm:grid-cols-2">
+                    <Campo rotulo="Nome (como aparece aqui)"><input className={CLASSE_ENTRADA} value={d.nome ?? a.nome} onChange={(e) => set(a.slug, 'nome', e.target.value)} placeholder="ex.: DESENVOLVIMENTO - EXC" /></Campo>
+                    <Campo rotulo="Empresa"><input className={CLASSE_ENTRADA} value={d.grupo ?? a.grupo} onChange={(e) => set(a.slug, 'grupo', e.target.value)} placeholder="ex.: WERK SCHOTT" /></Campo>
                     <Campo rotulo="Ambiente (Environment)"><input className={CLASSE_ENTRADA} value={d.ambiente ?? a.ambiente} onChange={(e) => set(a.slug, 'ambiente', e.target.value)} placeholder="ex.: PRIMEERP" /></Campo>
                     <Campo rotulo="Usuário"><input className={CLASSE_ENTRADA} value={d.usuario ?? a.usuario} onChange={(e) => set(a.slug, 'usuario', e.target.value)} autoComplete="off" /></Campo>
                     <Campo rotulo={a.temSenha ? 'Nova senha (vazio = manter)' : 'Senha'}>

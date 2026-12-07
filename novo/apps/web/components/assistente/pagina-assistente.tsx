@@ -21,6 +21,7 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
   const [texto, setTexto] = useState('');
   const [anexos, setAnexos] = useState<{ nome: string; conteudo: string }[]>([]);
   const [pensando, setPensando] = useState(false);
+  const [fase, setFase] = useState('');
   const [listaAberta, setListaAberta] = useState(false);
   const [arrastando, setArrastando] = useState(false);
   const fim = useRef<HTMLDivElement>(null);
@@ -84,6 +85,17 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
     const rotulo = enviados.length ? `${p}${p ? '\n' : ''}📎 ${enviados.map((a) => a.nome).join(', ')}` : p;
     setMensagens((m) => [...m, { autor: 'pessoa', texto: rotulo }]);
     setPensando(true);
+    setFase('');
+    // Acompanha ao vivo o que o assistente está fazendo (pensando / convertendo /
+    // compilando / resetando), pra não ficar só os 3 pontinhos parados.
+    const acompanhar = setInterval(() => {
+      void fetch('/api/assistente/progresso', { credentials: 'same-origin' })
+        .then((x) => x.json())
+        .then((pj: { fase?: string | null; rotulo?: string; detalhe?: string }) => {
+          if (pj?.fase && pj.rotulo) setFase(pj.detalhe ? `${pj.rotulo} — ${pj.detalhe.slice(0, 140)}` : pj.rotulo);
+        })
+        .catch(() => undefined);
+    }, 1500);
     try {
       const r = await api<{ texto?: string; erro?: string; acoes?: Acao[]; conversaId?: number | null }>('/api/assistente', {
         method: 'POST', signal: AbortSignal.timeout(95_000), body: JSON.stringify({ mensagem: p || 'Segue o arquivo em anexo.', historico, conversaId: conversaId ?? undefined, ...(enviados.length ? { anexos: enviados } : {}), tela: { rota: location.pathname, titulo: 'Conversas com o assistente', texto: '' } }),
@@ -95,7 +107,9 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
     } catch {
       setMensagens((m) => [...m, { autor: 'assistente', texto: 'Fiquei sem conexão. Tenta de novo?' }]);
     }
+    clearInterval(acompanhar);
     setPensando(false);
+    setFase('');
   }
 
   async function confirmar(a: Acao) {
@@ -178,10 +192,13 @@ export function PaginaAssistente({ visao }: { visao: 'equipe' | 'cliente' }) {
               </div>
             ))}
             {pensando && (
-              <div className="flex w-fit items-center gap-1.5 rounded-2xl bg-superficie-alta px-3.5 py-3" aria-label="digitando">
-                <span className="h-2 w-2 animate-bounce rounded-full bg-suave [animation-delay:-0.3s]" />
-                <span className="h-2 w-2 animate-bounce rounded-full bg-suave [animation-delay:-0.15s]" />
-                <span className="h-2 w-2 animate-bounce rounded-full bg-suave" />
+              <div className="flex w-fit max-w-[90%] items-center gap-2 rounded-2xl bg-superficie-alta px-3.5 py-3" aria-label={fase || 'Pensando'}>
+                <span className="inline-flex gap-1.5">
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-suave [animation-delay:-0.3s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-suave [animation-delay:-0.15s]" />
+                  <span className="h-2 w-2 animate-bounce rounded-full bg-suave" />
+                </span>
+                <span className="text-sm leading-snug text-suave">{fase || 'Pensando…'}</span>
               </div>
             )}
             <div ref={fim} />

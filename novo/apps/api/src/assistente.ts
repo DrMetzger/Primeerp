@@ -540,6 +540,7 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
       //    COMO ESTÃO (não converte sem pedir). Devolve SÓ a patch.
       if (pediuCompilar) {
         if (!podeCompilacao(usuario)) return { texto: `${primeiro}, compilar e gerar o patch é só para administradores.` };
+        marcarProgresso(usuario.id, 'analisando', `Analisando ${fontes.length > 1 ? `os ${fontes.length} fontes` : 'o fonte'}…`);
         const ilegiveis = fontes.filter((f) => !pareceFonteADVPL(f.conteudo)).map((f) => f.nome);
         if (ilegiveis.length) return { texto: `${primeiro}, ${ilegiveis.length === 1 ? `o arquivo ${ilegiveis[0]} está` : `os arquivos ${ilegiveis.join(', ')} estão`} binário/ilegível — não dá pra compilar. Me manda em TEXTO (ADVPL).` };
         const alvos = await listarAlvos(usuario);
