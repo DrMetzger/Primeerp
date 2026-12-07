@@ -48,28 +48,92 @@ function Linha({ rotulo, valor, segredo }: { rotulo: string; valor: string | nul
   );
 }
 
+/**
+ * Copia um texto que só chega de forma assíncrona (a senha é buscada no
+ * servidor ao clicar), mantendo a "ativação" do clique que o navegador
+ * exige para mexer na área de transferência. Chama `obter()` uma única vez
+ * (um só registro de visualização) e tenta, em ordem:
+ *   1) Clipboard API com Promise (ideal: o write é iniciado no próprio clique);
+ *   2) writeText depois de buscar (funciona na maioria dos casos);
+ *   3) textarea escondido + execCommand (navegadores antigos / sem permissão).
+ */
+async function copiarAssincrono(obter: () => Promise<string>): Promise<void> {
+  const p = obter(); // dispara a busca agora, dentro do gesto do clique
+  const temClipboardItem = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+  if (temClipboardItem) {
+    try {
+      const blob = p.then((t) => new Blob([t], { type: 'text/plain' }));
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+      return;
+    } catch { /* cai para os próximos modos (reaproveitando a mesma busca) */ }
+  }
+  const texto = await p; // mesma promessa: não busca de novo
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(texto); return; }
+  } catch { /* cai para o textarea */ }
+  const ta = document.createElement('textarea');
+  ta.value = texto; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(ta);
+  if (!ok) throw new Error('Não consegui copiar.');
+}
+
 function Senha({ clienteId, c }: { clienteId: number; c: Cred }) {
   const [senha, setSenha] = useState<string | null>(null);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(false);
+  const [copiado, setCopiado] = useState<'' | 'ok' | 'erro'>('');
+
+  // Busca a senha no servidor; se a sessão/servidor recusar (ErroApi) não
+  // insiste, mas numa falha de rede (página parada há tempo) tenta mais uma vez.
+  const buscar = useCallback(async (): Promise<string> => {
+    const url = `/api/clientes/${clienteId}/acessos/credenciais/${c.id}/senha`;
+    const chamar = async () => (await api<{ senha: string }>(url, { method: 'POST', body: '{}' })).senha;
+    try { return await chamar(); }
+    catch (e) {
+      if (e instanceof ErroApi) throw e;
+      await new Promise((r) => setTimeout(r, 600));
+      return chamar();
+    }
+  }, [clienteId, c.id]);
+
+  // Fonte da senha para copiar: usa a que já está na tela ou busca sem mostrar.
+  const obter = useCallback(async (): Promise<string> => senha ?? (await buscar()), [senha, buscar]);
+
+  function msgErro(e: unknown): string {
+    if (e instanceof ErroApi) return e.message;
+    return 'Conexão instável. Recarregue a página (F5) e tente de novo.';
+  }
+
   async function mostrar() {
     if (senha !== null) { setSenha(null); return; }
     setCarregando(true); setErro('');
-    try { setSenha((await api<{ senha: string }>(`/api/clientes/${clienteId}/acessos/credenciais/${c.id}/senha`, { method: 'POST', body: '{}' })).senha); }
-    catch (e) { setErro(e instanceof ErroApi ? e.message : 'Não deu para mostrar.'); }
+    try { setSenha(await buscar()); }
+    catch (e) { setErro(msgErro(e)); }
     setCarregando(false);
   }
+
+  async function copiar() {
+    setErro(''); setCopiado('');
+    try { await copiarAssincrono(obter); setCopiado('ok'); setTimeout(() => setCopiado(''), 1500); }
+    catch (e) { setCopiado('erro'); setErro(msgErro(e)); setTimeout(() => setCopiado(''), 2500); }
+  }
+
   // Some sozinha depois de 30 s (não fica aberta na tela).
   useEffect(() => { if (senha === null) return; const t = setTimeout(() => setSenha(null), 30_000); return () => clearTimeout(t); }, [senha]);
   if (!c.temSenha) return <span className="flex-1 text-suave">sem senha cadastrada</span>;
   return (
     <>
       <span className="min-w-0 flex-1 truncate font-mono text-texto">{senha ?? '••••••••••'}</span>
-      {erro && <span className="text-xs text-perigo">{erro}</span>}
-      {senha !== null && <Copiar texto={senha} rotulo="senha" />}
+      {erro && <span className="shrink-0 text-xs text-perigo">{erro}</span>}
+      <button type="button" onClick={() => void copiar()} aria-label="Copiar senha" title="Copiar senha (sem precisar mostrar)"
+        className="toque inline-flex items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primaria hover:bg-primaria/10">
+        {copiado === 'ok' ? <><Check size={15} className="text-sucesso" /> Copiado</> : <><Copy size={15} /> Copiar</>}
+      </button>
       <button type="button" onClick={() => void mostrar()} disabled={carregando} aria-label={senha === null ? 'Mostrar senha' : 'Esconder senha'}
         className="toque inline-flex items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primaria hover:bg-primaria/10">
-        {senha === null ? <><Eye size={15} /> Mostrar</> : <><EyeOff size={15} /> Esconder</>}
+        {senha === null ? <><Eye size={15} /> {carregando ? '…' : 'Mostrar'}</> : <><EyeOff size={15} /> Esconder</>}
       </button>
     </>
   );
