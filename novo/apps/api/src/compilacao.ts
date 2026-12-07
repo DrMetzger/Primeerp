@@ -178,6 +178,46 @@ export function paraCp1252(texto: string): Buffer {
   return Buffer.from(bytes);
 }
 
+/** Diz se os bytes são UTF-8 válido (mesma heurística do agente). ASCII puro conta como UTF-8. */
+function ehUtf8(b: Buffer): boolean {
+  let i = 0;
+  const n = b.length;
+  while (i < n) {
+    const c = b[i] ?? 0;
+    if (c <= 0x7f) { i += 1; continue; }
+    let extra: number;
+    if (c >= 0xc2 && c <= 0xdf) extra = 1;            // 2 bytes
+    else if (c >= 0xe0 && c <= 0xef) extra = 2;       // 3 bytes
+    else if (c >= 0xf0 && c <= 0xf4) extra = 3;       // 4 bytes
+    else return false;                                 // lead inválido (inclui C0/C1 e > F4)
+    if (i + extra >= n) return false;
+    for (let k = 1; k <= extra; k++) {
+      const cc = b[i + k] ?? 0;
+      if (cc < 0x80 || cc > 0xbf) return false;        // continuação inválida
+    }
+    i += extra + 1;
+  }
+  return true;
+}
+
+/**
+ * Chokepoint de codificação: recebe o conteúdo_base64 de QUALQUER chamador e
+ * garante que o que vai pro compilador esteja em CP1252 (ANSI), que é o que o
+ * AdvPL espera. Se os bytes vierem em UTF-8 (navegador/IA que esqueceram de
+ * converter), converte; se já estiverem em CP1252, passa intactos. Assim nenhum
+ * caminho de compilação consegue mandar UTF-8 e quebrar os acentos da DANFE.
+ */
+function normalizarFonteCp1252(conteudoBase64: string): string {
+  let bytes: Buffer;
+  try { bytes = Buffer.from(String(conteudoBase64 || ''), 'base64'); }
+  catch { return conteudoBase64; }
+  if (bytes.includes(0)) return conteudoBase64;        // binário/RPO: não mexe
+  if (!ehUtf8(bytes)) return conteudoBase64;           // já é ANSI/CP1252
+  let texto = bytes.toString('utf8');
+  if (texto.charCodeAt(0) === 0xfeff) texto = texto.slice(1); // BOM
+  return paraCp1252(texto).toString('base64');
+}
+
 /** Compila os fontes no servidor do alvo e guarda o .ptm para download. Só admin. */
 export async function compilarFonte(u: UsuarioLogado, slug: string, arquivos: ArquivoFonte[]): Promise<ResultadoCompilacao> {
   if (!podeCompilacao(u)) throw new ErroCompilacao('Sem permissão.', 403);
@@ -186,6 +226,10 @@ export async function compilarFonte(u: UsuarioLogado, slug: string, arquivos: Ar
   if (!alvo) throw new ErroCompilacao('Servidor não encontrado.', 404);
   if (!alvo.liberado) throw new ErroCompilacao('Servidor não está liberado para compilar.');
   if (!arquivos?.length) throw new ErroCompilacao('Envie ao menos um fonte (.prw/.tlpp).');
+  // Chokepoint: todo fonte vai pro compilador em CP1252, venha de onde vier
+  // (chat, rota admin "compilar na base" ou execução do agente). Sem isso, um
+  // fonte em UTF-8 faz cada acento virar 2 chars e quebra a DANFE/relatórios.
+  arquivos = arquivos.map((a) => ({ nome: a.nome, conteudo_base64: normalizarFonteCp1252(a.conteudo_base64) }));
   const r = await agente<{ ok: boolean; nome?: string; patch_base64?: string; erro?: string }>('POST', '/compilacao/compilar', u.nome, { slug, arquivos }, 280_000);
   if (!r.ok || !r.patch_base64) return { ok: false, erro: r.erro || 'não gerou o patch (ver log)' };
   const token = await guardarArtefato(r.nome ?? 'patch.ptm', Buffer.from(r.patch_base64, 'base64'));
