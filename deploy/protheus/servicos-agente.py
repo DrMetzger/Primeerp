@@ -290,8 +290,23 @@ class Agente(BaseHTTPRequestHandler):
                     nome = os.path.basename(str(a.get("nome", "")))[:80]
                     if not re.search(r"\.(prw|tlpp|prx)$", nome, re.I):
                         continue
+                    dados = base64.b64decode(str(a.get("conteudo_base64", "")))
+                    # O AdvPL/Protheus compila fonte em CP1252 (ANSI). Se o fonte
+                    # chegar em UTF-8 (acento vira 2 bytes), os literais saem
+                    # quebrados (ex.: na DANFE "CALCULO" vira "CA•LCULO"). Entao,
+                    # quando o conteudo e UTF-8 valido, reconvertemos pra CP1252
+                    # (ASCII puro passa igual; fonte ja em CP1252 nao e UTF-8
+                    # valido e segue intacto).
+                    if _eh_utf8(dados):
+                        try:
+                            texto = dados.decode("utf-8")
+                            if texto[:1] == "﻿":  # remove BOM, que tambem quebra o compilador
+                                texto = texto[1:]
+                            dados = texto.encode("cp1252", errors="replace")
+                        except Exception:
+                            pass
                     with open(os.path.join(d, nome), "wb") as fp:
-                        fp.write(base64.b64decode(str(a.get("conteudo_base64", ""))))
+                        fp.write(dados)
                 # Garante licenca (5555) e principal de pe: sem isso o TDS devolve
                 # "non numeric value" (POLICEACTIVE aborta por falta de licenca).
                 garantir_infra_base(slug)

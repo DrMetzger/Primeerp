@@ -1,7 +1,7 @@
 import { converterRelatorio, manualEmTexto, pareceFonteADVPL, type UsuarioLogado } from '@primehub/shared';
 import { filtroEscopoCliente, filtroEscopoEquipe } from './auth';
 import { consulta, primeira } from './db';
-import { compilarFonte, guardarArtefato, listarAlvos, podeCompilacao } from './compilacao';
+import { compilarFonte, guardarArtefato, listarAlvos, paraCp1252, podeCompilacao } from './compilacao';
 import { buscarFontesProtheus, criarUsuarioProtheus, lerFonteProtheus, podePainelVm, resetarSenhaProtheus } from './vm-servicos';
 import { marcarProgresso } from './progresso-agente';
 
@@ -249,7 +249,7 @@ const FERRAMENTAS_EQUIPE: Ferramenta[] = [
       let resumoConversao = '';
       if (a.converter_relatorio) { marcarProgresso(u.id, 'convertendo', 'Convertendo o relatório em User Function…'); const c = converterRelatorio(fonte, base || 'FONTE', u.nome); fonte = c.fonte; nomeArquivo = c.nomeArquivo; resumoConversao = `Convertido para ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).`; }
       marcarProgresso(u.id, 'compilando', `Compilando ${nomeArquivo} na ${alvo.nome}…`);
-      const r = await compilarFonte(u, alvo.slug, [{ nome: nomeArquivo, conteudo_base64: Buffer.from(fonte, 'utf8').toString('base64') }]);
+      const r = await compilarFonte(u, alvo.slug, [{ nome: nomeArquivo, conteudo_base64: paraCp1252(fonte).toString('base64') }]);
       if (!r.ok) marcarProgresso(u.id, 'erro', `Erro ao compilar na ${alvo.nome}`, r.erro);
       else marcarProgresso(u.id, 'concluido', `Compilado na ${alvo.nome}`);
       if (!r.ok) return { ok: false, servidor: alvo.nome, erro: r.erro, dica: 'confira ambiente/senha do servidor e se o fonte compila' };
@@ -274,7 +274,7 @@ const FERRAMENTAS_EQUIPE: Ferramenta[] = [
       marcarProgresso(u.id, 'convertendo', 'Convertendo o relatório em User Function…');
       const c = converterRelatorio(fonte, base || 'RELATORIO', u.nome);
       if (!c.funcoes.length) return { erro: `O arquivo não tem nenhuma Function ADVPL — não é um relatório padrão convertível. NÃO gerei arquivo. Confira se é mesmo o fonte do ${base}.` };
-      const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
+      const token = await guardarArtefato(c.nomeArquivo, paraCp1252(c.fonte));
       marcarProgresso(u.id, 'concluido', `Convertido: ${c.principal}`);
       return { ok: true, principal: c.principal, chamada: c.funcoes[0]?.chamada ?? '', nome_fonte: c.nomeArquivo, baixar_fonte: `/api/compilacao/arquivo/${token}`,
         instrucao_resposta: `Diga que converteu o relatório para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}) e entregue o link do fonte .prw. Ofereça também gerar o patch (compilar) se a pessoa quiser aplicar.` };
@@ -297,7 +297,7 @@ const FERRAMENTAS_EQUIPE: Ferramenta[] = [
       const base = String(lido.nome ?? nome).replace(/\.(prw|tlpp|prx)$/i, '');
       const c = converterRelatorio(lido.conteudo, base || 'RELATORIO', u.nome);
       if (!c.funcoes.length) return { erro: `O fonte "${nome}" não tem nenhuma Function ADVPL — não é um relatório padrão convertível. NÃO gerei arquivo. Peça o fonte correto.`, nao_encontrado: true };
-      const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
+      const token = await guardarArtefato(c.nomeArquivo, paraCp1252(c.fonte));
       marcarProgresso(u.id, 'concluido', `Convertido: ${c.principal}`);
       return { ok: true, origem: lido.nome, principal: c.principal, chamada: c.funcoes[0]?.chamada ?? '', nome_fonte: c.nomeArquivo, baixar_fonte: `/api/compilacao/arquivo/${token}`,
         instrucao_resposta: `Diga que converteu o ${lido.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}) e entregue o LINK do .prw. Nunca cole o código. Ofereça compilar (gerar patch) se quiser aplicar.` };
@@ -318,7 +318,7 @@ const FERRAMENTAS_EQUIPE: Ferramenta[] = [
       if (conteudo.trim().length < 20 || conteudo.includes('\u0000') || conteudo.includes('�')) return { erro: 'Não vou salvar um arquivo vazio ou ilegível. Preciso do conteúdo real do fonte.' };
       let nome = (txt(a, 'nome') || 'FONTE.prw').replace(/[^\w.\-]/g, '_');
       if (!/\.(prw|tlpp|prx)$/i.test(nome)) nome += '.prw';
-      const token = await guardarArtefato(nome, Buffer.from(conteudo, 'utf8'));
+      const token = await guardarArtefato(nome, paraCp1252(conteudo));
       return { ok: true, nome_fonte: nome, baixar_fonte: `/api/compilacao/arquivo/${token}`,
         instrucao_resposta: `Entregue SÓ o link de download do ${nome}. NÃO cole o conteúdo do fonte.` };
     },
@@ -553,7 +553,7 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
           if (!/\.(prw|tlpp|prx)$/i.test(nome)) nome += '.prw';
           let conteudo = f.conteudo;
           if (pediuConverter) { const c = converterRelatorio(conteudo, nome.replace(/\.(prw|tlpp|prx)$/i, ''), usuario.nome); if (c.funcoes.length) { conteudo = c.fonte; nome = c.nomeArquivo; } }
-          return { nome, conteudo_base64: Buffer.from(conteudo, 'utf8').toString('base64') };
+          return { nome, conteudo_base64: paraCp1252(conteudo).toString('base64') };
         });
         marcarProgresso(usuario.id, 'compilando', `Compilando ${arquivos.length} fonte(s) na ${alvo.nome}…`);
         const r = await compilarFonte(usuario, alvo.slug, arquivos);
@@ -586,7 +586,7 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
           marcarProgresso(usuario.id, 'concluido', 'Sem Function');
           return { texto: `${primeiro}, abri o ${alvoFonte.nome} mas não encontrei nenhuma Function ADVPL pra converter. Confira se é mesmo o fonte do relatório.` };
         }
-        const token = await guardarArtefato(c.nomeArquivo, Buffer.from(c.fonte, 'utf8'));
+        const token = await guardarArtefato(c.nomeArquivo, paraCp1252(c.fonte));
         marcarProgresso(usuario.id, 'concluido', `Convertido: ${c.principal}`);
         const aviso = c.avisos.length ? `\n\n⚠ Confira: ${c.avisos.join(' ')}` : '';
         return { texto: `Pronto, ${primeiro}! Converti o ${alvoFonte.nome} para a User Function ${c.principal} (chamada ${c.funcoes[0]?.chamada ?? ''}).\n\n[Baixar ${c.nomeArquivo}](/api/compilacao/arquivo/${token})${aviso}` };
