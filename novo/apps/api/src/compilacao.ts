@@ -231,7 +231,7 @@ export async function compilarFonte(u: UsuarioLogado, slug: string, arquivos: Ar
   // fonte em UTF-8 faz cada acento virar 2 chars e quebra a DANFE/relatórios.
   arquivos = arquivos.map((a) => ({ nome: a.nome, conteudo_base64: normalizarFonteCp1252(a.conteudo_base64) }));
   const r = await agente<{ ok: boolean; nome?: string; patch_base64?: string; erro?: string }>('POST', '/compilacao/compilar', u.nome, { slug, arquivos }, 280_000);
-  if (!r.ok || !r.patch_base64) return { ok: false, erro: r.erro || 'não gerou o patch (ver log)' };
+  if (!r.ok || !r.patch_base64) return { ok: false, erro: r.erro || 'o compilador não devolveu o patch nem o detalhe do erro — tente de novo em instantes' };
   const token = await guardarArtefato(r.nome ?? 'patch.ptm', Buffer.from(r.patch_base64, 'base64'));
   return { ok: true, nome: r.nome ?? '', token };
 }

@@ -185,10 +185,37 @@ for f in sys.argv[1:3]:
     if os.path.exists(f): log += open(f, errors='ignore').read()
 ptm = sys.argv[3]
 ok = bool(ptm) and os.path.exists(ptm)
-errs = re.findall(r'(Error C\d+[^\n]*|has no valid content[^\n]*|Authentication error[^\n]*|non numeric value[^\n]*|userCode:\s*[1-9]\d*)', log)
-cod = ' | '.join(dict.fromkeys(e.strip() for e in errs))[:400]
+erro = ""
+if not ok:
+    # So descarta/censura LINHA de credencial (chave=valor). Nao pode derrubar
+    # a mensagem do compilador so porque ela cita a palavra "token" (ex.:
+    # "unexpected token 'Endifkk'"), senao o erro de verdade some.
+    sens = re.compile(r'(?i)(?:psw|password|pass|senha|secret|token)\s*[=:]\s*\S')
+    linhas = [l.strip() for l in log.splitlines() if l.strip() and not sens.search(l)]
+    def limpa(s):
+        return re.sub(r'(?i)\b(psw|password|pass|senha|secret|token)\b(\s*[=:]\s*)\S+', r'\1\2***', s)[:300]
+    # Diagnosticos do compilador AdvPL/TLPP (TDS CLI): codigo de erro, referencia
+    # ao fonte com a linha (ex.: PFCI.prw(713)) ou palavra tipica de erro. Assim
+    # a pessoa ve QUAL foi o erro (linha/mensagem), e nao so "nao gerou patch".
+    forte = re.compile(
+        r'(Error C\d+|has no valid content|Authentication error|non numeric value'
+        r'|userCode:\s*[1-9]\d*'
+        r'|\.(?:prw|tlpp|prx|tlrp)[\s"\'\]]*[\(\[]\s*\d+'
+        r'|\b(?:erro|error|fatal|syntax|unterminated|undefined|unexpected'
+        r'|expected|redefin|duplicat|cannot|could\s+not|unresolved|not\s+found'
+        r'|invalid|mismatch)\b)', re.I)
+    achados = list(dict.fromkeys(limpa(l) for l in linhas if forte.search(l)))
+    if achados:
+        erro = ' | '.join(achados)[:700]
+    elif linhas:
+        # Sem padrao reconhecido: devolve as ultimas linhas reais da saida do
+        # compilador. No T-Cloud nao ha acesso ao log do AppServer, entao a
+        # pessoa precisa ver AQUI o que o servidor falou.
+        erro = ' | '.join(limpa(l) for l in linhas[-6:])[:700]
+    else:
+        erro = "o compilador nao retornou nenhuma saida (o fonte pode nao ter sido aceito; confira o cabecalho Protheus.doc e o nome da funcao)"
 print(json.dumps({"ok": ok, "patch": ptm if ok else "", "nome": os.path.basename(ptm) if ok else "",
-                  "erro": "" if ok else (cod or "não gerou patch (ver log do AppServer)")}, ensure_ascii=False))
+                  "erro": erro}, ensure_ascii=False))
 PY
 }
 
