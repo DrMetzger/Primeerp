@@ -181,6 +181,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_set('sucesso', 'Vínculo removido.');
     }
 
+    // Define/atualiza o "Responsável na Prime" do cliente direto pela aba
+    // Equipe Prime da ficha (sem precisar abrir o cadastro inteiro). Vazio =
+    // ninguém. Só aceita usuário da equipe ativo.
+    if ($acao === 'definir_responsavel_interno') {
+        $clienteIdResp = (int) ($_POST['cliente_id'] ?? 0);
+        $responsavelId = ($_POST['responsavel_interno_id'] ?? '') !== '' ? (int) $_POST['responsavel_interno_id'] : null;
+        $stmtCliResp = $pdo->prepare('SELECT 1 FROM clientes WHERE id = ?');
+        $stmtCliResp->execute([$clienteIdResp]);
+        if (!$clienteIdResp || !$stmtCliResp->fetchColumn()) {
+            flash_set('erro', 'Cliente inválido.');
+        } else {
+            if ($responsavelId !== null) {
+                $stmtRespOk = $pdo->prepare('SELECT 1 FROM usuarios WHERE id = ? AND ativo = 1');
+                $stmtRespOk->execute([$responsavelId]);
+                if (!$stmtRespOk->fetchColumn()) {
+                    $responsavelId = null;
+                }
+            }
+            $pdo->prepare('UPDATE clientes SET responsavel_interno_id = ? WHERE id = ?')->execute([$responsavelId, $clienteIdResp]);
+            flash_set('sucesso', $responsavelId ? 'Responsável na Prime atualizado.' : 'Responsável na Prime removido.');
+        }
+    }
+
     // Admin define uma senha nova diretamente (sem pedir a senha atual, ao
     // contrário da troca em perfil.php) -- pedido do Kleber porque o
     // Petronilho vive esquecendo a própria senha e precisando de ajuda.

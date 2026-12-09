@@ -48,7 +48,7 @@ export async function listarClientes(usuario: UsuarioLogado, busca?: string): Pr
 export async function detalharCliente(usuario: UsuarioLogado, id: number): Promise<ClienteDetalhe | null> {
   const f = await filtroClientes(usuario);
   const base = await primeira<ClienteDetalhe['cliente']>(
-    `SELECT r.*, c2.cnpj, c2.contato_telefone contatoTelefone, c2.observacoes, u.nome responsavelInterno, c2.responsavel_interno_id responsavelInternoId, c2.contato_documento contatoDocumento, c2.criado_em criadoEm
+    `SELECT r.*, c2.cnpj, c2.contato_telefone contatoTelefone, c2.observacoes, u.nome responsavelInterno, c2.responsavel_interno_id responsavelInternoId, c2.contato_documento contatoDocumento, c2.criado_em criadoEm, c2.acesso_fora_horario acessoForaHorario
        FROM (${SQL_RESUMO} WHERE ${f.sql} AND c.id = ?) r
        JOIN clientes c2 ON c2.id = r.id LEFT JOIN usuarios u ON u.id = c2.responsavel_interno_id`, [...f.params, id]);
   if (!base) return null;
@@ -79,7 +79,7 @@ export async function detalharCliente(usuario: UsuarioLogado, id: number): Promi
   ]);
 
   return {
-    cliente: numeros(base, CAMPOS_NUM),
+    cliente: { ...numeros(base, CAMPOS_NUM), acessoForaHorario: Boolean(base.acessoForaHorario) },
     setores: setores.map((s) => ({ ...s, ativo: Boolean(s.ativo), pendentes: Number(s.pendentes) })),
     pessoas: pessoas.map(({ setorIdsTxt, ...p }) => ({ ...p, portalAtivo: Boolean(p.portalAtivo), master: Boolean(p.master), setorIds: String(setorIdsTxt ?? '').split(',').filter(Boolean).map(Number) })),
     documentos: documentos.map((d) => ({ ...d, tamanho: Number(d.tamanho) })),

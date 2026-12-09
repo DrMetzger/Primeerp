@@ -224,6 +224,8 @@ export function SecaoEquipePrime({ clienteId, dados, recarregar }: { clienteId: 
   const [form, setForm] = useState<{ usuario_id: string; setores: number[] } | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState<{ t: string; e: boolean }>({ t: '', e: false });
+  const [resp, setResp] = useState<string | null>(null);
+  const respValor = resp ?? (dados.cliente.responsavelInternoId ? String(dados.cliente.responsavelInternoId) : '');
   async function agir(campos: Record<string, string>) {
     setOcupado(true); setAviso({ t: '', e: false });
     try {
@@ -236,6 +238,20 @@ export function SecaoEquipePrime({ clienteId, dados, recarregar }: { clienteId: 
   for (const v of dados.vinculos) porPessoa.set(v.usuarioId, [...(porPessoa.get(v.usuarioId) ?? []), v]);
   return (
     <div className="space-y-3">
+      <div className="rounded-3xl border border-borda bg-superficie p-4 shadow-sm">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-texto">Responsável na Prime</p>
+            <p className="text-xs text-suave">Quem responde por este cliente dentro da Prime. Pode ser alterado aqui a qualquer momento.</p>
+          </div>
+          <select value={respValor} disabled={ocupado} aria-label="Responsável na Prime"
+            onChange={(e) => { setResp(e.target.value); void agir({ acao: 'definir_responsavel_interno', cliente_id: String(clienteId), responsavel_interno_id: e.target.value }); }}
+            className={`${CLASSE_ENTRADA} sm:max-w-xs`}>
+            <option value="">Ninguém</option>
+            {dados.equipe.map((u) => <option key={u.id} value={u.id}>{u.nome}</option>)}
+          </select>
+        </div>
+      </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <p className="flex-1 text-sm text-suave">Quem da Prime atende este cliente. Colaboradores com "só enxerga os clientes vinculados" passam a ver este cliente (ou só os setores escolhidos).</p>
         <BotaoPrimario onClick={() => setForm({ usuario_id: '', setores: [] })}><Plus size={18} aria-hidden="true" /> Vincular usuário</BotaoPrimario>
