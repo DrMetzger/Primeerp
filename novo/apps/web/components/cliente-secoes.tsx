@@ -81,12 +81,16 @@ export function SecaoSetores({ clienteId, dados, recarregar }: { clienteId: numb
 
 // ---------------------------------------------------------------- Usuários do cliente
 
-interface FormPessoa { responsavel_id: string; nome: string; email: string; telefone: string; documento: string; eh_master: boolean; setores: number[] }
+interface FormPessoa { responsavel_id: string; nome: string; email: string; telefone: string; documento: string; eh_master: boolean; setores: number[]; ehContatoMaster?: boolean }
 
 export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: number; dados: Dados; recarregar: () => void }) {
   const { agir, ocupado, aviso } = useAcaoCliente(clienteId, recarregar);
   const [form, setForm] = useState<FormPessoa | null>(null);
   const salvar = (f: FormPessoa) => {
+    if (f.ehContatoMaster) {
+      void agir({ acao: 'atualizar_contato', contato_nome: f.nome, contato_email: f.email, contato_telefone: f.telefone, contato_documento: f.documento }).then((ok) => ok && setForm(null));
+      return;
+    }
     const campos: Record<string, string> = { acao: f.responsavel_id ? 'editar_usuario_cliente' : 'criar_usuario_cliente', responsavel_id: f.responsavel_id, nome: f.nome, email: f.email, telefone: f.telefone, documento: f.documento };
     if (f.eh_master) campos.eh_master = '1';
     f.setores.forEach((s, i) => { campos[`setor_ids[${i}]`] = String(s); });
@@ -101,10 +105,14 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
           <div className="flex items-center gap-3">
             <Avatar nome={dados.cliente.contatoNome ?? dados.cliente.nome} foto={dados.cliente.contatoFoto} tamanho={48} anel="ring-primaria/60" />
             <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold text-texto">{dados.cliente.contatoNome ?? 'Contato da empresa'}<span className="ml-2 rounded-full bg-primaria/15 px-2 py-0.5 text-xs text-primaria">Admin · Contato master</span></p>
+              <p className="truncate font-semibold text-texto">{dados.cliente.contatoNome ?? 'Contato da empresa'}<span className="ml-2 rounded-full bg-primaria/15 px-2 py-0.5 text-xs text-primaria">Admin</span></p>
               <p className="truncate text-sm text-suave">{dados.cliente.contatoEmail ?? 'sem e-mail'}</p>
-              <p className="truncate text-xs text-suave">Entra no portal pelo e-mail da empresa · editar em "Editar cliente"</p>
+              <p className="truncate text-xs text-suave">Contato master · entra pelo e-mail da empresa</p>
             </div>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border border-primaria/50 bg-primaria/10 px-3 py-2 text-sm font-semibold text-primaria" title="O contato master é sempre admin da empresa.">
+            <span className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden="true" /> Admin da empresa</span>
+            <span className="flex h-5 w-9 shrink-0 items-center justify-end rounded-full bg-primaria px-0.5"><span className="h-4 w-4 rounded-full bg-white shadow" /></span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <button type="button" disabled={ocupado} aria-pressed={Boolean(dados.cliente.acessoForaHorario)}
@@ -119,6 +127,12 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
               className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition ${dados.cliente.bloqueadoWhatsapp ? 'border-perigo/60 bg-perigo/10 text-perigo' : 'border-emerald-500/60 bg-emerald-500/10 text-emerald-500'}`}>
               <MessageCircle size={14} aria-hidden="true" /> {dados.cliente.bloqueadoWhatsapp ? 'WhatsApp off' : 'WhatsApp on'}
             </button>
+          </div>
+          <div className="mt-auto grid grid-cols-4 gap-2">
+            <BotaoSecundario aria-label="Editar contato master" onClick={() => setForm({ responsavel_id: '', nome: dados.cliente.contatoNome ?? '', email: dados.cliente.contatoEmail ?? '', telefone: dados.cliente.contatoTelefone ?? '', documento: dados.cliente.contatoDocumento ?? '', eh_master: true, setores: [], ehContatoMaster: true })}><Pencil size={16} /></BotaoSecundario>
+            <BotaoSecundario aria-label="Enviar convite ao contato master" disabled={ocupado || !dados.cliente.contatoEmail} onClick={() => void agir({ acao: 'enviar_convite_portal' })}><Mail size={16} className="text-sky-500" /></BotaoSecundario>
+            <BotaoSecundario aria-label="Nova senha para o contato master" disabled={ocupado || !dados.cliente.contatoEmail} onClick={() => { if (confirm('Resetar a senha do contato master e mandar um novo link?')) void agir({ acao: 'resetar_senha_master' }); }}><KeyRound size={16} className="text-amber-500" /></BotaoSecundario>
+            <BotaoSecundario aria-label="Tirar acesso do contato master" disabled={ocupado || !dados.cliente.portalAtivo} onClick={() => { if (confirm('Tirar o acesso do contato master ao portal?')) void agir({ acao: 'desativar_portal_master' }); }}><UserX size={16} className="text-perigo" /></BotaoSecundario>
           </div>
         </div>
       )}
@@ -169,7 +183,7 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
         </ul>
       ) : <Vazio>Nenhum usuário cadastrado.</Vazio>}
       {form && (
-        <Modal titulo={form.responsavel_id ? 'Editar usuário' : 'Novo usuário do cliente'} aoFechar={() => setForm(null)}>
+        <Modal titulo={form.ehContatoMaster ? 'Editar contato master' : form.responsavel_id ? 'Editar usuário' : 'Novo usuário do cliente'} aoFechar={() => setForm(null)}>
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); salvar(form); }}>
             <div className="grid gap-4 sm:grid-cols-2">
               <Campo rotulo="Nome *"><input required value={form.nome} onChange={(e) => setForm({ ...form, nome: e.target.value })} className={CLASSE_ENTRADA} /></Campo>
@@ -177,18 +191,22 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
               <Campo rotulo="Telefone / WhatsApp"><input type="tel" value={form.telefone} onChange={(e) => setForm({ ...form, telefone: e.target.value })} className={CLASSE_ENTRADA} /></Campo>
               <Campo rotulo="CPF/RG"><input inputMode="numeric" value={form.documento} onChange={(e) => setForm({ ...form, documento: e.target.value })} className={CLASSE_ENTRADA} /></Campo>
             </div>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-semibold text-texto">Setores</legend>
-              <div className="flex flex-wrap gap-2">
-                {dados.setores.map((s, i) => {
-                  const marcado = form.setores.includes(s.id);
-                  const cor = CORES_SETOR[i % CORES_SETOR.length] ?? '#0ea5e9';
-                  return <button key={s.id} type="button" aria-pressed={marcado} onClick={() => setForm({ ...form, setores: marcado ? form.setores.filter((x) => x !== s.id) : [...form.setores, s.id] })}
-                    className="toque rounded-full border px-4 text-sm font-semibold" style={marcado ? { background: cor, borderColor: cor, color: '#fff' } : { borderColor: 'var(--borda)', color: 'var(--textoSuave)' }}>{s.nome}</button>;
-                })}
-              </div>
-            </fieldset>
-            <label className="toque flex items-center gap-3 text-sm text-texto"><input type="checkbox" checked={form.eh_master} onChange={(e) => setForm({ ...form, eh_master: e.target.checked })} className="h-5 w-5" />Admin da empresa (master): vê os chamados de todos os setores</label>
+            {!form.ehContatoMaster && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold text-texto">Setores</legend>
+                <div className="flex flex-wrap gap-2">
+                  {dados.setores.map((s, i) => {
+                    const marcado = form.setores.includes(s.id);
+                    const cor = CORES_SETOR[i % CORES_SETOR.length] ?? '#0ea5e9';
+                    return <button key={s.id} type="button" aria-pressed={marcado} onClick={() => setForm({ ...form, setores: marcado ? form.setores.filter((x) => x !== s.id) : [...form.setores, s.id] })}
+                      className="toque rounded-full border px-4 text-sm font-semibold" style={marcado ? { background: cor, borderColor: cor, color: '#fff' } : { borderColor: 'var(--borda)', color: 'var(--textoSuave)' }}>{s.nome}</button>;
+                  })}
+                </div>
+              </fieldset>
+            )}
+            {form.ehContatoMaster
+              ? <p className="text-xs text-suave">Contato master da empresa — é sempre admin e vê todos os setores.</p>
+              : <label className="toque flex items-center gap-3 text-sm text-texto"><input type="checkbox" checked={form.eh_master} onChange={(e) => setForm({ ...form, eh_master: e.target.checked })} className="h-5 w-5" />Admin da empresa (master): vê os chamados de todos os setores</label>}
             {aviso.e && <Aviso texto={aviso.t} erro />}
             <div className="flex justify-end gap-3"><BotaoSecundario onClick={() => setForm(null)}>Cancelar</BotaoSecundario><BotaoPrimario type="submit" disabled={ocupado}>Salvar</BotaoPrimario></div>
           </form>
