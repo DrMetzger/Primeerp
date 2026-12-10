@@ -1881,6 +1881,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash_set('sucesso', 'Usuário removido.');
     }
 
+    // Liga/desliga o "admin (master)" de UM usuário do cliente direto pelo card,
+    // sem mexer em nome/e-mail/setores (ao contrário de editar_usuario_cliente,
+    // que reescreve tudo). Pode ter mais de um admin por empresa.
+    if ($acao === 'definir_master_usuario_cliente') {
+        $responsavelId = (int) $_POST['responsavel_id'];
+        $confereMaster = $pdo->prepare('SELECT id FROM setor_responsaveis WHERE id = ? AND cliente_id = ?');
+        $confereMaster->execute([$responsavelId, $clienteId]);
+        if (!$confereMaster->fetchColumn()) {
+            flash_set('erro', 'Usuário não encontrado.');
+        } else {
+            $ehMasterResp = in_array($_POST['eh_master'] ?? '', ['1', 'on', 'true', 'sim'], true) ? 1 : 0;
+            $pdo->prepare('UPDATE setor_responsaveis SET eh_master = ? WHERE id = ? AND cliente_id = ?')
+                ->execute([$ehMasterResp, $responsavelId, $clienteId]);
+            flash_set('sucesso', $ehMasterResp ? 'Agora é admin (master) da empresa.' : 'Deixou de ser admin.');
+        }
+    }
+
     // Bloqueia/libera uma PESSOA específica de abrir chamado pelo bot do
     // WhatsApp -- não mexe no acesso dela ao portal (portal_ativo), são
     // coisas independentes. responsavel_id vazio = é o contato master
