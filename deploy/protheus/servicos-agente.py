@@ -421,13 +421,23 @@ class Agente(BaseHTTPRequestHandler):
                 if rp.startswith(raiz + os.sep) and os.path.isfile(rp):
                     alvo = rp
             if not alvo and nome:
-                base = nome if re.search(r"\.(prw|tlpp|prx)$", nome, re.I) else nome + ".prw"
-                try:
-                    rc, out, _ = sh("bash", "-lc",
-                                    "find %s -type f -iname '%s' 2>/dev/null | head -1" % (raiz, base), timeout=40)
-                    alvo = out.strip().splitlines()[0] if out.strip() else ""
-                except Exception:
-                    alvo = ""
+                # Sem extensao no nome, tenta .prw, .tlpp E .prx (nessa ordem de
+                # preferencia). Antes assumia so ".prw", entao relatorio salvo
+                # como .prx (ex.: MATR090.prx) nunca era achado e o assistente
+                # dizia "nao tenho esse fonte" mesmo com o arquivo na pasta.
+                if re.search(r"\.(prw|tlpp|prx)$", nome, re.I):
+                    tentativas = [nome]
+                else:
+                    tentativas = [nome + ".prw", nome + ".tlpp", nome + ".prx"]
+                for cand in tentativas:
+                    try:
+                        rc, out, _ = sh("bash", "-lc",
+                                        "find %s -type f -iname '%s' 2>/dev/null | head -1" % (raiz, cand), timeout=40)
+                        alvo = out.strip().splitlines()[0] if out.strip() else ""
+                    except Exception:
+                        alvo = ""
+                    if alvo:
+                        break
             if not alvo:
                 return self.responder(404, {"ok": False, "erro": "fonte nao encontrado na pasta de fontes"})
             try:
