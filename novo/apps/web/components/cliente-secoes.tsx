@@ -96,6 +96,32 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
     <div className="space-y-3">
       <div className="flex justify-end"><BotaoPrimario onClick={() => setForm({ responsavel_id: '', nome: '', email: '', telefone: '', documento: '', eh_master: false, setores: [] })}><Plus size={18} aria-hidden="true" /> Usuário</BotaoPrimario></div>
       {aviso.t && !form && <Aviso texto={aviso.t} erro={aviso.e} />}
+      {(dados.cliente.contatoNome || dados.cliente.contatoEmail) && (
+        <div className="flex flex-col gap-3 rounded-3xl border border-primaria/40 bg-primaria/5 p-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <Avatar nome={dados.cliente.contatoNome ?? dados.cliente.nome} foto={dados.cliente.contatoFoto} tamanho={48} anel="ring-primaria/60" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold text-texto">{dados.cliente.contatoNome ?? 'Contato da empresa'}<span className="ml-2 rounded-full bg-primaria/15 px-2 py-0.5 text-xs text-primaria">Admin · Contato master</span></p>
+              <p className="truncate text-sm text-suave">{dados.cliente.contatoEmail ?? 'sem e-mail'}</p>
+              <p className="truncate text-xs text-suave">Entra no portal pelo e-mail da empresa · editar em "Editar cliente"</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" disabled={ocupado} aria-pressed={Boolean(dados.cliente.acessoForaHorario)}
+              aria-label={dados.cliente.acessoForaHorario ? 'Limitar o contato master ao horário comercial' : 'Liberar o contato master fora do horário comercial'}
+              onClick={() => void agir({ acao: 'definir_horario_usuario_cliente', responsavel_id: '', acesso_fora_horario: dados.cliente.acessoForaHorario ? '0' : '1' })}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition ${dados.cliente.acessoForaHorario ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-500' : 'border-borda text-suave hover:text-texto'}`}>
+              <Clock size={14} aria-hidden="true" /> {dados.cliente.acessoForaHorario ? 'Fora do horário' : 'Só comercial'}
+            </button>
+            <button type="button" disabled={ocupado} aria-pressed={!dados.cliente.bloqueadoWhatsapp}
+              aria-label={dados.cliente.bloqueadoWhatsapp ? 'Liberar WhatsApp do contato master' : 'Bloquear WhatsApp do contato master'}
+              onClick={() => void agir({ acao: 'alternar_bloqueio_whatsapp', responsavel_id: '' })}
+              className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition ${dados.cliente.bloqueadoWhatsapp ? 'border-perigo/60 bg-perigo/10 text-perigo' : 'border-emerald-500/60 bg-emerald-500/10 text-emerald-500'}`}>
+              <MessageCircle size={14} aria-hidden="true" /> {dados.cliente.bloqueadoWhatsapp ? 'WhatsApp off' : 'WhatsApp on'}
+            </button>
+          </div>
+        </div>
+      )}
       {dados.pessoas.length ? (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {dados.pessoas.map((p) => (

@@ -189,7 +189,7 @@ export interface Treinamento {
 }
 
 export interface ClienteDetalhe {
-  cliente: ClienteResumo & { cnpj: string | null; contatoTelefone: string | null; observacoes: string | null; responsavelInterno: string | null; responsavelInternoId: number | null; contatoDocumento: string | null; criadoEm: string; acessoForaHorario: boolean };
+  cliente: ClienteResumo & { cnpj: string | null; contatoTelefone: string | null; observacoes: string | null; responsavelInterno: string | null; responsavelInternoId: number | null; contatoDocumento: string | null; criadoEm: string; acessoForaHorario: boolean; contatoFoto: string | null; bloqueadoWhatsapp: boolean; portalAtivo: boolean };
   setores: { id: number; nome: string; ativo: boolean; pendentes: number }[];
   pessoas: Pessoa[];
   documentos: Documento[];
