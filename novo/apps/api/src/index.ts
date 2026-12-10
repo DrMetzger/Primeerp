@@ -46,7 +46,7 @@ app.post('/api/login', async (c) => {
   const { dispositivo, ...credenciais } = dados.data;
   const usuario = await verificarCredenciais(credenciais);
   if (!usuario) return c.json({ erro: 'E-mail ou senha incorretos.' }, 401);
-  if (usuario.tipo === 'cliente' && await clienteForaDoHorario(usuario.clienteId)) return c.json({ erro: MSG_FORA_HORARIO, foraDoHorario: true }, 503);
+  if (usuario.tipo === 'cliente' && await clienteForaDoHorario(usuario)) return c.json({ erro: MSG_FORA_HORARIO, foraDoHorario: true }, 503);
   // Aparelho já lembrado: entra direto. Senão: código no e-mail.
   if (await dispositivoConfiavel(usuario, dispositivo)) return c.json(await emitirSessao(usuario));
   try {

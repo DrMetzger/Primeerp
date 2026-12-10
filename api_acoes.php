@@ -242,8 +242,8 @@ if ($acao === 'salvar_cliente') {
         normalizar_documento($_POST['contato_documento'] ?? ''),
     ];
     if ($idCli) {
-        $pdo->prepare('UPDATE clientes SET nome=?, contato_nome=?, contato_email=?, contato_telefone=?, contato_documento=?, status=?, responsavel_interno_id=?, observacoes=?, acesso_fora_horario=? WHERE id=?')
-            ->execute([...$dados, $status, ($_POST['responsavel_interno_id'] ?? '') !== '' ? (int) $_POST['responsavel_interno_id'] : null, trim($_POST['observacoes'] ?? '') ?: null, in_array($_POST['acesso_fora_horario'] ?? '', ['1', 'on', 'true', 'sim'], true) ? 1 : 0, $idCli]);
+        $pdo->prepare('UPDATE clientes SET nome=?, contato_nome=?, contato_email=?, contato_telefone=?, contato_documento=?, status=?, responsavel_interno_id=?, observacoes=? WHERE id=?')
+            ->execute([...$dados, $status, ($_POST['responsavel_interno_id'] ?? '') !== '' ? (int) $_POST['responsavel_interno_id'] : null, trim($_POST['observacoes'] ?? '') ?: null, $idCli]);
     } else {
         $pdo->prepare('INSERT INTO clientes (nome, contato_nome, contato_email, contato_telefone, contato_documento) VALUES (?, ?, ?, ?, ?)')->execute($dados);
         $idCli = (int) $pdo->lastInsertId();

@@ -57,10 +57,14 @@ export async function emitirSessao(usuario: UsuarioLogado): Promise<Sessao> {
 export type Variaveis = { usuario: UsuarioLogado };
 
 /** Mesma regra do portal antigo: cliente só usa das 09:00 às 17:59 (horário de Brasília), salvo liberação. */
-export async function clienteForaDoHorario(clienteId: number | null): Promise<boolean> {
+export async function clienteForaDoHorario(usuario: UsuarioLogado): Promise<boolean> {
   const hora = Number(new Intl.DateTimeFormat('pt-BR', { hour: 'numeric', hourCycle: 'h23', timeZone: 'America/Sao_Paulo' }).format(new Date()));
   if (hora >= 9 && hora < 18) return false;
-  const l = await primeira<{ f: number }>('SELECT acesso_fora_horario f FROM clientes WHERE id = ?', [clienteId]).catch(() => null);
+  // Liberação é por USUÁRIO: responsável de setor usa o próprio flag; o contato
+  // master da empresa usa o flag do cliente (clientes.acesso_fora_horario).
+  const l = usuario.perfil === 'setor'
+    ? await primeira<{ f: number }>('SELECT acesso_fora_horario f FROM setor_responsaveis WHERE id = ?', [usuario.id]).catch(() => null)
+    : await primeira<{ f: number }>('SELECT acesso_fora_horario f FROM clientes WHERE id = ?', [usuario.clienteId]).catch(() => null);
   return !l?.f;
 }
 export const MSG_FORA_HORARIO = 'O portal funciona em horário comercial, das 09:00 às 18:00. Volte nesse horário para abrir ou acompanhar seus chamados.';
@@ -79,7 +83,7 @@ export function exigirLogin(tipo?: TipoLogin): MiddlewareHandler<{ Variables: Va
     if (!usuario || (tipo && usuario.tipo !== tipo)) {
       return c.json({ erro: 'Acesso negado.' }, 403);
     }
-    if (usuario.tipo === 'cliente' && await clienteForaDoHorario(usuario.clienteId)) {
+    if (usuario.tipo === 'cliente' && await clienteForaDoHorario(usuario)) {
       return c.json({ erro: MSG_FORA_HORARIO, foraDoHorario: true }, 503);
     }
     c.set('usuario', usuario);

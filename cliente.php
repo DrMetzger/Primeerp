@@ -1898,6 +1898,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
+    // Libera/tira o acesso fora do horário comercial de UM usuário do cliente,
+    // direto no card. É por usuário (não do cliente inteiro).
+    if ($acao === 'definir_horario_usuario_cliente') {
+        $responsavelId = (int) $_POST['responsavel_id'];
+        $confereHora = $pdo->prepare('SELECT id FROM setor_responsaveis WHERE id = ? AND cliente_id = ?');
+        $confereHora->execute([$responsavelId, $clienteId]);
+        if (!$confereHora->fetchColumn()) {
+            flash_set('erro', 'Usuário não encontrado.');
+        } else {
+            $liberaHora = in_array($_POST['acesso_fora_horario'] ?? '', ['1', 'on', 'true', 'sim'], true) ? 1 : 0;
+            $pdo->prepare('UPDATE setor_responsaveis SET acesso_fora_horario = ? WHERE id = ? AND cliente_id = ?')
+                ->execute([$liberaHora, $responsavelId, $clienteId]);
+            flash_set('sucesso', $liberaHora ? 'Liberado para usar fora do horário comercial.' : 'Acesso limitado ao horário comercial.');
+        }
+    }
+
     // Bloqueia/libera uma PESSOA específica de abrir chamado pelo bot do
     // WhatsApp -- não mexe no acesso dela ao portal (portal_ativo), são
     // coisas independentes. responsavel_id vazio = é o contato master

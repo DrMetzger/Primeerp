@@ -1496,6 +1496,12 @@ class Migrations
         ");
 
         $pdo->exec('ALTER TABLE setores DROP COLUMN master_participa');
+
+        // Liberação de acesso fora do horário comercial passa a ser por USUÁRIO
+        // do cliente (card), não um flag só do cliente inteiro. Cada responsável
+        // de setor pode ser liberado individualmente; o contato master continua
+        // usando clientes.acesso_fora_horario.
+        $pdo->exec("ALTER TABLE setor_responsaveis ADD COLUMN IF NOT EXISTS acesso_fora_horario TINYINT(1) NOT NULL DEFAULT 0 AFTER bloqueado_whatsapp");
     }
 
     /**

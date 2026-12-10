@@ -58,7 +58,7 @@ export async function detalharCliente(usuario: UsuarioLogado, id: number): Promi
       `SELECT s.id, s.nome, s.ativo, (SELECT COUNT(*) FROM chamados ch WHERE ch.setor_id = s.id AND ch.status IN ('aberto','aguardando_equipe')) pendentes
          FROM setores s WHERE s.cliente_id = ? ORDER BY s.nome`, [id]),
     consulta<ClienteDetalhe['pessoas'][number] & { setorIdsTxt: string | null }>(
-      `SELECT sr.id, sr.nome, sr.email, sr.telefone, sr.documento, sr.eh_master master, sr.foto_perfil foto, sr.portal_ativo portalAtivo,
+      `SELECT sr.id, sr.nome, sr.email, sr.telefone, sr.documento, sr.eh_master master, sr.foto_perfil foto, sr.portal_ativo portalAtivo, sr.acesso_fora_horario acessoForaHorario, sr.bloqueado_whatsapp bloqueadoWhatsapp,
               (SELECT GROUP_CONCAT(s2.nome ORDER BY s2.nome SEPARATOR ', ') FROM setor_responsavel_setores v JOIN setores s2 ON s2.id = v.setor_id WHERE v.setor_responsavel_id = sr.id) setor,
               (SELECT GROUP_CONCAT(v.setor_id) FROM setor_responsavel_setores v WHERE v.setor_responsavel_id = sr.id) setorIdsTxt
          FROM setor_responsaveis sr WHERE sr.cliente_id = ? ORDER BY sr.nome`, [id]),
@@ -81,7 +81,7 @@ export async function detalharCliente(usuario: UsuarioLogado, id: number): Promi
   return {
     cliente: { ...numeros(base, CAMPOS_NUM), acessoForaHorario: Boolean(base.acessoForaHorario) },
     setores: setores.map((s) => ({ ...s, ativo: Boolean(s.ativo), pendentes: Number(s.pendentes) })),
-    pessoas: pessoas.map(({ setorIdsTxt, ...p }) => ({ ...p, portalAtivo: Boolean(p.portalAtivo), master: Boolean(p.master), setorIds: String(setorIdsTxt ?? '').split(',').filter(Boolean).map(Number) })),
+    pessoas: pessoas.map(({ setorIdsTxt, ...p }) => ({ ...p, portalAtivo: Boolean(p.portalAtivo), master: Boolean(p.master), acessoForaHorario: Boolean(p.acessoForaHorario), bloqueadoWhatsapp: Boolean(p.bloqueadoWhatsapp), setorIds: String(setorIdsTxt ?? '').split(',').filter(Boolean).map(Number) })),
     documentos: documentos.map((d) => ({ ...d, tamanho: Number(d.tamanho) })),
     treinamentos,
     equipe,

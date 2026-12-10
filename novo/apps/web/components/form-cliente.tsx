@@ -13,7 +13,6 @@ export function FormCliente({ cliente, equipe = [], aoFechar }: { cliente?: Clie
     contato_nome: cliente?.contatoNome ?? '', contato_email: cliente?.contatoEmail ?? '',
     contato_telefone: cliente?.contatoTelefone ?? '', contato_documento: cliente?.contatoDocumento ?? '',
     responsavel_interno_id: cliente?.responsavelInternoId ? String(cliente.responsavelInternoId) : '', observacoes: cliente?.observacoes ?? '',
-    acesso_fora_horario: cliente?.acessoForaHorario ? '1' : '0',
   });
   const [logo, setLogo] = useState<File | null>(null);
   const [previa, setPrevia] = useState<string | null>(null);
@@ -84,15 +83,6 @@ export function FormCliente({ cliente, equipe = [], aoFechar }: { cliente?: Clie
               </Campo>
               <div className="sm:col-span-2">
                 <Campo rotulo="Observações"><textarea value={form.observacoes} onChange={muda('observacoes')} rows={3} className="w-full rounded-xl border border-borda bg-fundo p-3 text-base text-texto outline-none focus:border-primaria" /></Campo>
-              </div>
-              <div className="sm:col-span-2">
-                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-borda bg-fundo p-3">
-                  <input type="checkbox" checked={form.acesso_fora_horario === '1'} onChange={(e) => setForm((f) => ({ ...f, acesso_fora_horario: e.target.checked ? '1' : '0' }))} className="mt-0.5 h-5 w-5 shrink-0 rounded border-borda text-primaria accent-primaria" />
-                  <span className="text-sm">
-                    <span className="block font-semibold text-texto">Liberar acesso fora do horário comercial</span>
-                    <span className="mt-0.5 block text-suave">O portal do cliente funciona das 09:00 às 18:00 (horário de Brasília). Marque para esta empresa poder abrir e acompanhar chamados a qualquer hora.</span>
-                  </span>
-                </label>
               </div>
             </>
           )}

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ClienteDetalhe } from '@primehub/shared';
-import { ChevronRight, Download, FileText, KeyRound, Mail, Pencil, Plus, ShieldCheck, Trash2, UserX } from 'lucide-react';
+import { ChevronRight, Clock, Download, FileText, KeyRound, Mail, MessageCircle, Pencil, Plus, ShieldCheck, Trash2, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { CalendarioMes } from './calendario-mes';
 import { Avatar } from './ui/avatar';
@@ -115,6 +115,20 @@ export function SecaoPessoas({ clienteId, dados, recarregar }: { clienteId: numb
                 <span className="flex items-center gap-2"><ShieldCheck size={16} aria-hidden="true" /> Admin da empresa</span>
                 <span className={`flex h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition ${p.master ? 'justify-end bg-primaria' : 'justify-start bg-borda'}`}><span className="h-4 w-4 rounded-full bg-white shadow" /></span>
               </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" disabled={ocupado} aria-pressed={Boolean(p.acessoForaHorario)}
+                  aria-label={p.acessoForaHorario ? `Limitar ${p.nome} ao horário comercial` : `Liberar ${p.nome} fora do horário comercial`}
+                  onClick={() => void agir({ acao: 'definir_horario_usuario_cliente', responsavel_id: String(p.id), acesso_fora_horario: p.acessoForaHorario ? '0' : '1' })}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition ${p.acessoForaHorario ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-500' : 'border-borda text-suave hover:text-texto'}`}>
+                  <Clock size={14} aria-hidden="true" /> {p.acessoForaHorario ? 'Fora do horário' : 'Só comercial'}
+                </button>
+                <button type="button" disabled={ocupado} aria-pressed={!p.bloqueadoWhatsapp}
+                  aria-label={p.bloqueadoWhatsapp ? `Liberar WhatsApp de ${p.nome}` : `Bloquear WhatsApp de ${p.nome}`}
+                  onClick={() => void agir({ acao: 'alternar_bloqueio_whatsapp', responsavel_id: String(p.id) })}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-xs font-semibold transition ${p.bloqueadoWhatsapp ? 'border-perigo/60 bg-perigo/10 text-perigo' : 'border-emerald-500/60 bg-emerald-500/10 text-emerald-500'}`}>
+                  <MessageCircle size={14} aria-hidden="true" /> {p.bloqueadoWhatsapp ? 'WhatsApp off' : 'WhatsApp on'}
+                </button>
+              </div>
               <div className="mt-auto grid grid-cols-4 gap-2">
                 <BotaoSecundario aria-label={`Editar ${p.nome}`} onClick={() => setForm({ responsavel_id: String(p.id), nome: p.nome, email: p.email ?? '', telefone: p.telefone ?? '', documento: p.documento ?? '', eh_master: Boolean(p.master), setores: p.setorIds ?? [] })}><Pencil size={16} /></BotaoSecundario>
                 <BotaoSecundario aria-label={`Enviar convite para ${p.nome}`} disabled={ocupado || !p.email} onClick={() => void agir({ acao: 'enviar_convite_setor', responsavel_id: String(p.id) })}><Mail size={16} className="text-sky-500" /></BotaoSecundario>

@@ -163,6 +163,8 @@ export interface Pessoa {
   documento?: string | null;
   master?: boolean;
   setorIds?: number[];
+  acessoForaHorario?: boolean;
+  bloqueadoWhatsapp?: boolean;
 }
 
 export interface Documento {
