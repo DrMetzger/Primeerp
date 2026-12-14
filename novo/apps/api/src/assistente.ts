@@ -469,7 +469,7 @@ JEITO: educado, próximo e confiante, como um consultor sênior experiente; pode
 
 // ---------------------------------------------------------------- Conversa
 
-async function chamarGemini(chave: string, modelo: string, sistema: string, contents: Conteudo[], ferramentas: Ferramenta[]) {
+async function chamarGemini(chave: string, modelo: string, sistema: string, contents: Conteudo[], ferramentas: Ferramenta[]): Promise<{ partes: Parte[]; finish: string }> {
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
@@ -477,13 +477,15 @@ async function chamarGemini(chave: string, modelo: string, sistema: string, cont
       systemInstruction: { parts: [{ text: sistema }] },
       contents,
       tools: [{ functionDeclarations: ferramentas.map((f) => f.declaracao) }],
-      generationConfig: { maxOutputTokens: 4096, temperature: 0.6, ...(modelo.includes('lite') ? {} : { thinkingConfig: { thinkingBudget: 1024 } }) },
+      // Teto alto: numa conversa longa de desenvolvimento, o "pensamento"
+      // consome tokens e, com teto baixo, sobrava ZERO texto (resposta vazia).
+      generationConfig: { maxOutputTokens: 8192, temperature: 0.6, ...(modelo.includes('lite') ? {} : { thinkingConfig: { thinkingBudget: 1024 } }) },
     }),
-    signal: AbortSignal.timeout(modelo.includes('lite') ? 25_000 : 20_000),
+    signal: AbortSignal.timeout(modelo.includes('lite') ? 25_000 : 30_000),
   });
   if (!r.ok) throw new Error(`HTTP ${r.status} ${(await r.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200)}`);
-  const d = (await r.json()) as { candidates?: { content?: { parts?: Parte[] } }[] };
-  return d.candidates?.[0]?.content?.parts ?? [];
+  const d = (await r.json()) as { candidates?: { content?: { parts?: Parte[] }; finishReason?: string }[] };
+  return { partes: d.candidates?.[0]?.content?.parts ?? [], finish: d.candidates?.[0]?.finishReason ?? '' };
 }
 
 export interface TelaAtual { rota: string; titulo: string; texto: string }
@@ -598,6 +600,7 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
   marcarProgresso(usuario.id, 'gerando', 'O assistente está pensando…');
 
   const prazo = Date.now() + 75_000; // nunca pendurar: devolve algo em ~75s
+  let ultimoErro = '';
   for (const [tentativa, modelo] of MODELOS.entries()) {
     if (Date.now() > prazo) break;
     if (tentativa > 0) await new Promise((r) => setTimeout(r, 400 * tentativa));
@@ -609,12 +612,14 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
       // Até 5 rodadas de ferramenta (consultar, conferir, propor) antes de responder.
       for (let rodada = 0; rodada < 6; rodada++) {
         if (Date.now() > prazo) { return { texto: `${primeiro}, essa consulta ficou mais pesada que o normal e preferi não te deixar travado esperando. Pode tentar de novo de forma mais direta; se for sobre um fonte grande, me manda ele anexado que eu trato na hora.` }; }
-        const partes = await chamarGemini(chave, modelo, sistema, contents, ferramentas);
+        const { partes, finish } = await chamarGemini(chave, modelo, sistema, contents, ferramentas);
         const chamadas = partes.filter((p) => p.functionCall);
         if (!chamadas.length) {
           const texto = partes.filter((p) => !p.thought && p.text).map((p) => p.text).join('').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim();
           if (texto || acoes.length) return { texto: texto || 'Preparei aqui, é só confirmar no cartão.', ...(acoes.length ? { acoes } : {}) };
-          throw new Error('sem texto');
+          // Resposta vazia por estouro de tokens (pensou demais e não sobrou
+          // texto): não é falha de rede — tenta o próximo modelo com aviso claro.
+          throw new Error(finish === 'MAX_TOKENS' ? 'resposta ficou longa demais (estourou os tokens)' : `sem texto (finish=${finish || 'desconhecido'})`);
         }
         contents.push({ role: 'model', parts: partes });
         const respostas: Parte[] = [];
@@ -628,8 +633,15 @@ export async function perguntar(usuario: UsuarioLogado, historico: MensagemChat[
       }
       throw new Error('rodadas demais');
     } catch (e) {
-      console.error(`assistente: ${modelo} falhou:`, e instanceof Error ? e.message : e);
+      ultimoErro = e instanceof Error ? e.message : String(e);
+      console.error(`assistente: ${modelo} falhou:`, ultimoErro);
     }
+  }
+  // Mensagem honesta. Para a EQUIPE (você, Kleber) nunca mando "abre um chamado"
+  // — você É a equipe; mostro o detalhe técnico e peço pra tentar de novo.
+  if (equipe) {
+    const dica = /longa demais|tokens/.test(ultimoErro) ? ' Como a resposta estava ficando grande, tenta quebrar em passos (ex.: primeiro o esqueleto da rotina, depois cada parte).' : ' Pode mandar de novo — se for sobre um fonte, me reenvia anexado.';
+    return { erro: `${primeiro}, deu uma falha minha aqui ao montar a resposta.${dica}\n\nDetalhe técnico: ${ultimoErro.slice(0, 300) || 'sem detalhe'}` };
   }
   return { erro: `${primeiro}, tive uma falha técnica aqui pra montar a resposta (foi do meu lado, não seu). A equipe já consegue ver isso pelos logs. Se precisar na hora, abre um chamado que a gente resolve rápido.` };
 }
