@@ -53,6 +53,59 @@ export function pareceFonteADVPL(texto: string | undefined | null): boolean {
 const DECLARACAO = /^([ \t]*)(user[ \t]+function|static[ \t]+function|function)([ \t]+)([A-Za-z_]\w*)/gim;
 const ALTERNATIVAS = '23456789BCDEFGHJKLMNPQRSTUVWXYZ';
 
+// Início da validação de bloqueio de tela dos relatórios no Release 12.1.2510+:
+//   if ExistFunc("VldDescRel")
+//     if !VldDescRel()
+//       return
+//     endif
+//   endif
+// Aceita aspas simples/duplas, espaços/tabs à vontade e comentário no fim da linha.
+const RE_INICIO_VLDDESC = /^[ \t]*if[ \t]+ExistFunc[ \t]*\([ \t]*(["'])[ \t]*VldDescRel[ \t]*\1[ \t]*\)[ \t]*(?:\/\/.*)?$/i;
+const RE_IF = /^[ \t]*if\b/i;
+const RE_ENDIF = /^[ \t]*end[ \t]*if\b/i;
+const RE_JA_COMENTADO = /^[ \t]*\/\//;
+const RE_COMENTARIO_ACIMA = /^\/\/.*(valida|bloqueio|release|12\.1\.2510|vlddescrel)/i;
+
+/**
+ * Desativa (comenta) o bloco de validação VldDescRel, que os relatórios padrão
+ * passaram a trazer no Release 12.1.2510+ e que BLOQUEIA a tela. Como o fonte
+ * está sendo convertido para User Function (justamente para fugir desse
+ * bloqueio), o bloco é comentado linha a linha, incluindo a linha de comentário
+ * logo acima quando ela descreve a validação. Trata todas as ocorrências.
+ */
+function comentarVldDescRel(texto: string, avisos: string[]): string {
+  const linhas = texto.split('\n');
+  let achou = false;
+  for (let i = 0; i < linhas.length; i++) {
+    const inicio = linhas[i] ?? '';
+    if (!RE_INICIO_VLDDESC.test(inicio)) continue;
+    // Percorre contando if/endif até fechar o "if ExistFunc" externo.
+    let depth = 0;
+    let fim = -1;
+    for (let j = i; j < linhas.length && j - i <= 60; j++) {
+      const l = linhas[j] ?? '';
+      if (RE_ENDIF.test(l)) { depth--; if (depth === 0) { fim = j; break; } }
+      else if (RE_IF.test(l)) { depth++; }
+    }
+    if (fim === -1) continue; // estrutura inesperada: não mexe, por segurança.
+    // Inclui a linha de comentário logo acima, se for a da validação.
+    let ini = i;
+    const acima = (linhas[i - 1] ?? '').trim();
+    if (acima && RE_COMENTARIO_ACIMA.test(acima)) ini = i - 1;
+    const recuo = inicio.match(/^[ \t]*/)?.[0] ?? '';
+    for (let j = ini; j <= fim; j++) {
+      const l = linhas[j] ?? '';
+      if (RE_JA_COMENTADO.test(l)) continue; // já é comentário
+      linhas[j] = l.replace(/^([ \t]*)/, '$1// ');
+    }
+    linhas.splice(ini, 0, `${recuo}// [PrimeERP] validacao VldDescRel desativada na conversao (relatorio em User Function nao bloqueia a tela no Release 12.1.2510+)`);
+    achou = true;
+    i = fim + 1; // pula o bloco já comentado (+1 pela linha inserida) e segue procurando.
+  }
+  if (achou) avisos.push('Encontrei a validação VldDescRel (bloqueio de tela do Release 12.1.2510+) e comentei — o relatório convertido não vai travar a tela.');
+  return linhas.join('\n');
+}
+
 /**
  * Converte o fonte de um relatório para User Function. `nomeBase` é o nome do
  * programa (ex.: "MATR435"); se vier vazio, usa a 1ª Function não estática.
@@ -102,6 +155,10 @@ export function converterRelatorio(fonteEntrada: string, nomeBase: string, autor
   for (const [chave, novo] of mapa) {
     saida = saida.replace(new RegExp(`\\b${chave}\\b(?=[ \\t]*\\()`, 'gi'), `U_${novo}`);
   }
+
+  // 4.5) Desativa o bloqueio de tela VldDescRel (Release 12.1.2510+): como vira
+  // User Function, o relatório não pode disparar essa validação.
+  saida = comentarVldDescRel(saida, avisos);
 
   // 5) Cabeçalho Protheus.doc na função principal.
   const principal = mapa.get(nomeBase.toUpperCase()) ?? [...mapa.values()][0] ?? nomeCustomizado(nomeBase);
