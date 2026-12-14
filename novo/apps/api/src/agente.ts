@@ -155,8 +155,8 @@ async function atendenteDo(ch: { responsavel_id: number | null; cliente_id: numb
 const PALAVRAS_FORA = new Set(['para', 'com', 'que', 'nao', 'não', 'uma', 'por', 'dos', 'das', 'mais', 'esta', 'está', 'ao', 'de', 'do', 'da', 'no', 'na', 'em', 'os', 'as', 'um', 'se', 'quando', 'erro', 'problema', 'protheus', 'favor', 'bom', 'dia', 'tarde']);
 
 export async function detalheAgente(id: number): Promise<Record<string, unknown>> {
-  const ch = await primeira<{ id: number; titulo: string; descricao: string; categoria: string | null; prioridade: string; status: string; cliente_id: number; setor_id: number | null; responsavel_id: number | null; criado_em: string; aberto_por_nome: string | null }>(
-    'SELECT id, titulo, descricao, categoria, prioridade, status, cliente_id, setor_id, responsavel_id, criado_em, aberto_por AS aberto_por_nome FROM chamados WHERE id = ?', [id]);
+  const ch = await primeira<{ id: number; titulo: string; descricao: string; categoria: string | null; prioridade: string; status: string; cliente_id: number; setor_id: number | null; responsavel_id: number | null; criado_em: string; aberto_por: string | null; aberto_por_tipo: string | null; aberto_por_setor_responsavel_id: number | null }>(
+    'SELECT id, titulo, descricao, categoria, prioridade, status, cliente_id, setor_id, responsavel_id, criado_em, aberto_por, aberto_por_tipo, aberto_por_setor_responsavel_id FROM chamados WHERE id = ?', [id]);
   if (!ch) throw new ErroAgente('Chamado não encontrado.', 404);
   const [cliente, setor, conversa, anexos] = await Promise.all([
     primeira<{ nome: string; contato_nome: string | null }>('SELECT nome, contato_nome FROM clientes WHERE id = ?', [ch.cliente_id]),
@@ -165,7 +165,20 @@ export async function detalheAgente(id: number): Promise<Record<string, unknown>
     consulta<{ id: number; nome: string; tamanho: number; resposta_id: number | null }>('SELECT id, arquivo_nome_original nome, arquivo_tamanho tamanho, resposta_id FROM chamado_anexos WHERE chamado_id = ? ORDER BY id', [id]),
   ]);
   const ultimaCliente = [...conversa].reverse().find((m) => m.autor_tipo === 'cliente');
-  const contato = (ultimaCliente?.autor_nome || cliente?.contato_nome || '').trim().split(/\s+/)[0] ?? '';
+  // Nome de quem ABRIU o chamado: se foi um responsável de setor (ex.: Eliete),
+  // o nome está em setor_responsaveis — NÃO é o contato master da empresa (Ananda).
+  let quemAbriu = '';
+  if (ch.aberto_por === 'cliente') {
+    if (ch.aberto_por_tipo === 'setor' && ch.aberto_por_setor_responsavel_id) {
+      const sr = await primeira<{ nome: string | null }>('SELECT nome FROM setor_responsaveis WHERE id = ?', [ch.aberto_por_setor_responsavel_id]);
+      quemAbriu = (sr?.nome ?? '').trim();
+    } else {
+      quemAbriu = (cliente?.contato_nome ?? '').trim();
+    }
+  }
+  // Saudação: quem escreveu por último, senão quem abriu, senão o contato da empresa.
+  const nomeSaudacao = (ultimaCliente?.autor_nome || quemAbriu || cliente?.contato_nome || '').trim();
+  const contato = nomeSaudacao.split(/\s+/)[0] ?? '';
   const atendente = await atendenteDo(ch);
 
   // Chamados parecidos já resolvidos por nós (referência técnica e de estilo).
@@ -183,7 +196,7 @@ export async function detalheAgente(id: number): Promise<Record<string, unknown>
   })));
 
   return {
-    chamado: { id: ch.id, titulo: ch.titulo, descricao: ch.descricao, categoria: ch.categoria, prioridade: ch.prioridade, status: ch.status, abertoEm: ch.criado_em, abertoPor: ch.aberto_por_nome },
+    chamado: { id: ch.id, titulo: ch.titulo, descricao: ch.descricao, categoria: ch.categoria, prioridade: ch.prioridade, status: ch.status, abertoEm: ch.criado_em, abertoPor: quemAbriu || null },
     cliente: cliente?.nome ?? null,
     setor: setor?.nome ?? null,
     contatoPrimeiroNome: contato,
@@ -633,15 +646,22 @@ ${temFonte ? 'Contexto: já convertemos o fonte para User Function (vai em anexo
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent', {
       method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': chave },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: sistema }] }, contents: [{ role: 'user', parts: [{ text: contexto }] }],
-        generationConfig: { temperature: 0.65, maxOutputTokens: 1200, thinkingConfig: { thinkingBudget: 0 } } }),
+        generationConfig: { temperature: 0.65, maxOutputTokens: 2048, thinkingConfig: { thinkingBudget: 0 } } }),
       signal: AbortSignal.timeout(30_000),
     });
     const j = (await r.json()) as any;
     const cand = j?.candidates?.[0];
-    const t = String((cand?.content?.parts ?? []).map((p: any) => p.text).join('')).replace(/\*\*/g, '').trim();
-    // Se veio vazio ou cortado no meio (sem pontuação final), usa o padrão em vez de mandar texto truncado.
+    let t = String((cand?.content?.parts ?? []).map((p: any) => p.text).join('')).replace(/\*\*/g, '').trim();
     if (t.length < 20) return padrao;
-    if (cand?.finishReason === 'MAX_TOKENS' && !/[.!?…)]\s*$/.test(t)) return padrao;
+    // Se parou no meio (limite de tokens ou sem pontuação final), apara até a
+    // ÚLTIMA frase completa — nunca manda texto cortado na cara do cliente.
+    const cortado = cand?.finishReason === 'MAX_TOKENS' || !/[.!?…)"]\s*$/.test(t);
+    if (cortado) {
+      const m = t.match(/^[\s\S]*[.!?…][)"']?(?=\s|$)/);
+      const aparado = (m?.[0] ?? '').trim();
+      if (aparado.length >= 40) return aparado; // guarda a parte completa
+      return padrao; // não sobrou frase inteira: usa o padrão
+    }
     return t;
   } catch { return padrao; }
 }
