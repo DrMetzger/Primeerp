@@ -1,0 +1,110 @@
+name: VM - compilar fonte no cliente
+# Atalho para QUALQUER sessão (Claude ou pessoa) compilar um fonte num cliente
+# SEM ter a senha: a senha mora cifrada no cofre, dentro da VM; só a VM decifra
+# e compila. A sessão só diz o cliente (slug) e o caminho do fonte no repo.
+#
+# Como usar (a sessão):
+#   1) coloca o(s) fonte(s) .prw/.tlpp/.prx numa pasta do repo e faz push;
+#   2) dispara:  gh workflow run vm-compilar.yml \
+#                  -f slug=werk-dev-exc -f caminho=deploy/protheus/fontes-compilar
+#   3) baixa o .ptm no "Artifacts" do run (ou lê o erro real no log).
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: "Cliente/servidor (slug do painel). Ex.: werk-dev-exc, 3life-exc-dev, intecom-dev-exc"
+        required: true
+      caminho:
+        description: "Pasta OU arquivo no repo com o(s) fonte(s) a compilar. Ex.: deploy/protheus/fontes-compilar"
+        required: true
+permissions: { contents: read }
+concurrency: { group: vm-protheus, cancel-in-progress: false }
+jobs:
+  vm:
+    runs-on: [self-hosted, vm]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: preparar fontes (normaliza para CP1252) e enviar à VM
+        env:
+          VM_IP: "${{ secrets.VM_IP }}"
+          USER_VM: "${{ secrets.USER_VM }}"
+          SSHPASS: "${{ secrets.PSW_VM }}"
+          SLUG: "${{ github.event.inputs.slug }}"
+          CAMINHO: "${{ github.event.inputs.caminho }}"
+        run: |
+          set -e
+          sudo apt-get install -y -qq sshpass >/dev/null
+          # Caminho seguro (sem sair do repo) e existente.
+          CAMINHO="${CAMINHO#/}"
+          case "$CAMINHO" in *..*) echo "caminho inválido"; exit 1;; esac
+          if [ ! -e "$CAMINHO" ]; then echo "não achei '$CAMINHO' no repo"; exit 1; fi
+          rm -rf /tmp/vmc && mkdir -p /tmp/vmc
+          if [ -d "$CAMINHO" ]; then
+            find "$CAMINHO" -type f \( -iname '*.prw' -o -iname '*.tlpp' -o -iname '*.prx' \) -exec cp {} /tmp/vmc/ \;
+          else
+            cp "$CAMINHO" /tmp/vmc/
+          fi
+          N=$(ls /tmp/vmc | wc -l)
+          [ "$N" -ge 1 ] || { echo "nenhum fonte .prw/.tlpp/.prx em '$CAMINHO'"; exit 1; }
+          echo "== $N fonte(s): $(ls /tmp/vmc | tr '\n' ' ')"
+          # CP1252 (ANSI) é o que o AdvPL espera. Se o arquivo for UTF-8 válido,
+          # converte; se já for ANSI (iconv falha), mantém como está.
+          for f in /tmp/vmc/*; do
+            if iconv -f UTF-8 -t WINDOWS-1252 "$f" > "$f.cp" 2>/dev/null; then mv "$f.cp" "$f"; else rm -f "$f.cp"; fi
+          done
+          tar -czf /tmp/vmc.tgz -C /tmp/vmc .
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP" 'sudo rm -f /tmp/vmc.tgz /tmp/vmc-patch.ptm' || true
+          sshpass -e scp -o StrictHostKeyChecking=accept-new /tmp/vmc.tgz "$USER_VM@$VM_IP:/tmp/vmc.tgz"
+
+      - name: compilar na VM (ela tem a senha do cofre) e trazer o .ptm
+        env:
+          VM_IP: "${{ secrets.VM_IP }}"
+          USER_VM: "${{ secrets.USER_VM }}"
+          SSHPASS: "${{ secrets.PSW_VM }}"
+          SLUG: "${{ github.event.inputs.slug }}"
+        run: |
+          set -e
+          sshpass -e ssh -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 \
+            "$USER_VM@$VM_IP" "sudo SLUG='${SLUG}' bash -s" <<'R' | tee /tmp/vm-out.txt
+          set +e
+          SLUG=$(printf '%s' "$SLUG" | tr -cd 'a-z0-9_-')
+          rm -rf /tmp/vmc-src && mkdir -p /tmp/vmc-src && tar -xzf /tmp/vmc.tgz -C /tmp/vmc-src
+          echo "== compilando no cliente '$SLUG' =="
+          OUT=$(systemd-run --scope --quiet -p MemoryMax=2G /usr/local/bin/primehub-tdscli compilar "$SLUG" /tmp/vmc-src 2>/dev/null | tail -1)
+          echo "RESULTADO_JSON=$OUT"
+          PATCH=$(printf '%s' "$OUT" | python3 -c 'import sys,json
+          try: print(json.load(sys.stdin).get("patch",""))
+          except: print("")' 2>/dev/null)
+          if [ -n "$PATCH" ] && [ -f "$PATCH" ]; then
+            cp "$PATCH" /tmp/vmc-patch.ptm
+            echo "PATCH_OK=$(basename "$PATCH")"
+          else
+            ERRO=$(printf '%s' "$OUT" | python3 -c 'import sys,json
+          try: print(json.load(sys.stdin).get("erro","sem detalhe"))
+          except: print("saída inesperada do compilador")' 2>/dev/null)
+            echo "PATCH_ERRO=$ERRO"
+          fi
+          R
+          # Traz o .ptm (se gerou) para publicar como artifact do run.
+          mkdir -p /tmp/patch-out
+          if grep -q '^PATCH_OK=' /tmp/vm-out.txt; then
+            sshpass -e scp -o StrictHostKeyChecking=accept-new "$USER_VM@$VM_IP:/tmp/vmc-patch.ptm" /tmp/patch-out/ || true
+          fi
+          echo "----------------------------------------"
+          if grep -q '^PATCH_OK=' /tmp/vm-out.txt; then
+            echo "✅ COMPILOU. Baixe o .ptm em 'Artifacts' deste run: $(grep '^PATCH_OK=' /tmp/vm-out.txt | sed 's/^PATCH_OK=//')"
+          else
+            echo "❌ NÃO compilou. Erro do servidor:"
+            grep '^PATCH_ERRO=' /tmp/vm-out.txt | sed 's/^PATCH_ERRO=/   /' || echo "   (sem detalhe — ver log acima)"
+            echo "Dica: confira no painel do Protheus → Compilação se o cliente '${SLUG}' tem ambiente + usuário + senha e está liberado."
+            exit 1
+          fi
+
+      - name: publicar o patch (.ptm)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-${{ github.event.inputs.slug }}
+          path: /tmp/patch-out/*.ptm
+          if-no-files-found: ignore
