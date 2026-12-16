@@ -132,7 +132,11 @@ export function ChamadoDetalheTela({ visao }: { visao: Visao }) {
     }
   }
 
-  const voltar = visao === 'equipe' ? '/painel/chamados' : '/cliente';
+  // Equipe: volta para a lista de chamados DAQUELE cliente, já na aba Chamados
+  // (que abre em "Pendentes com a gente"), não para a lista geral de todos.
+  const voltar = visao === 'equipe'
+    ? (dados?.chamado.clienteId ? `/painel/cliente?id=${dados.chamado.clienteId}#chamados` : '/painel/chamados')
+    : '/cliente';
   const acoes = (
     <a href={voltar} className="toque inline-flex items-center gap-2 rounded-xl border border-borda bg-superficie px-3 text-sm font-semibold text-texto">
       <ArrowLeft size={18} aria-hidden="true" /> <span className="hidden sm:inline">Voltar</span>
